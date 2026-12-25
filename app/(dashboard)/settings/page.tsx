@@ -16,6 +16,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
 import SettingsAccounts from "@/components/settings-accounts";
+import SettingsMcp from "@/components/settings-mcp";
 import SettingsProfile from "@/components/settings-profile";
 import SettingsTeam from "@/components/settings-team";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,6 +27,8 @@ import { getWorkspaceMembers } from "@/lib/server/members";
 import { getSettingsData } from "@/lib/server/settings";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
 import { prisma } from "@/lib/db/client";
+import { getBaseUrl } from "@/lib/env";
+import { getMcpApiKey } from "@/lib/mcp/auth";
 import { cn } from "@/lib/utils";
 
 export default function SettingsPage() {
@@ -112,6 +115,11 @@ async function SettingsContent() {
       </div>
 
       <SettingsTeam members={members} currentUserId={context.userId} />
+
+      <SettingsMcp
+        mcpUrl={`${getBaseUrl().replace(/\/$/, "")}/api/mcp`}
+        apiKey={getMcpApiKey()}
+      />
 
       <div className="grid items-start gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
