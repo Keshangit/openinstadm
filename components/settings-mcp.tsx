@@ -32,8 +32,9 @@ export default function SettingsMcp({
             Claude MCP
           </h2>
           <p className="text-sm text-muted-foreground">
-            Connect Claude to this workspace to read analytics, publish reels
-            or trial reels with a caption, and create comment-to-DM campaigns.
+            Connect Claude to this workspace to read analytics, publish or
+            schedule reels in IST, create comment-to-DM campaigns, and turn on
+            DM keyword triggers.
           </p>
         </div>
         <Separator />

@@ -17,6 +17,7 @@ export async function storePublishMedia(params: {
   workspaceId: string;
   contentType: string;
   bytes: Uint8Array;
+  expiresAt?: Date;
 }): Promise<{ id: string; url: string; contentType: string }> {
   const contentType = params.contentType.split(";")[0]?.trim().toLowerCase();
   if (!contentType || !ALLOWED_TYPES.has(contentType)) {
@@ -35,7 +36,8 @@ export async function storePublishMedia(params: {
       workspaceId: params.workspaceId,
       contentType,
       bytes: Uint8Array.from(params.bytes),
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      expiresAt:
+        params.expiresAt ?? new Date(Date.now() + 24 * 60 * 60 * 1000),
     },
     select: { id: true, contentType: true },
   });

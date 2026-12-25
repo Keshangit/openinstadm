@@ -22,6 +22,12 @@ import {
   publishInstagramMedia,
   resolvePublishMediaUrl,
 } from "@/lib/publish/instagram";
+import {
+  cancelScheduledPost,
+  createScheduledPost,
+  listScheduledPosts,
+} from "@/lib/calendar/schedule";
+import { formatIst, utcToIstParts } from "@/lib/calendar/ist";
 
 function textResult(data: unknown) {
   return {
@@ -495,7 +501,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Create campaign",
       description:
-        "Create a comment-to-DM campaign. Target a postId, the next reel, or any post. Requires confirm=true.",
+        "Create a comment-to-DM campaign. Target a postId, the next reel, or any post. Set dmTriggerEnabled=true to also reply when someone DMs the keywords. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z.boolean(),
         name: z.string(),
@@ -514,6 +520,10 @@ export function registerAnalyticsTools(server: McpServer) {
         openingDmEnabled: z.boolean().optional(),
         openingDmMessage: z.string().optional(),
         openingDmButtonLabel: z.string().optional(),
+        dmTriggerEnabled: z
+          .boolean()
+          .optional()
+          .describe("Also reply when someone DMs the campaign keywords"),
         isActive: z.boolean().optional(),
       }),
       annotations: { readOnlyHint: false },
@@ -541,6 +551,7 @@ export function registerAnalyticsTools(server: McpServer) {
           openingDmEnabled: input.openingDmEnabled ?? false,
           openingDmMessage: input.openingDmMessage,
           openingDmButtonLabel: input.openingDmButtonLabel,
+          dmTriggerEnabled: input.dmTriggerEnabled ?? false,
           isActive: input.isActive ?? true,
         });
         return textResult({
@@ -550,8 +561,115 @@ export function registerAnalyticsTools(server: McpServer) {
           pendingNextReel: campaign.pendingNextReel,
           matchAnyPost: campaign.matchAnyPost,
           keywords: campaign.keywords,
+          dmTriggerEnabled: campaign.dmTriggerEnabled,
           isActive: campaign.isActive,
         });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "list_scheduled_posts",
+    {
+      title: "List scheduled posts",
+      description: "List content calendar posts. Times are shown in IST.",
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const workspaceId = await resolveMcpWorkspaceId();
+        const posts = await listScheduledPosts(workspaceId);
+        return textResult({
+          timezone: "Asia/Kolkata",
+          posts: posts.map((post) => ({
+            id: post.id,
+            status: post.status,
+            mediaType: post.mediaType,
+            caption: post.caption,
+            trialReel: post.trialReel,
+            scheduledAtIst: formatIst(post.scheduledAt),
+            ...utcToIstParts(post.scheduledAt),
+            permalink: post.permalink,
+            error: post.error,
+          })),
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "schedule_instagram_post",
+    {
+      title: "Schedule Instagram post",
+      description:
+        "Schedule a reel or image for a future IST date and time. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        date: z.string().describe("IST date as YYYY-MM-DD"),
+        time: z.string().describe("IST time as HH:MM"),
+        mediaUrl: z.string().url().optional(),
+        hostedMediaId: z.string().optional(),
+        caption: z.string().optional(),
+        mediaType: z.enum(["REELS", "IMAGE"]).optional(),
+        trialReel: z.boolean().optional(),
+        graduationStrategy: z.enum(["MANUAL", "SS_PERFORMANCE"]).optional(),
+        instagramAccountId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async (input) => {
+      try {
+        if (!input.confirm) {
+          return errorResult("Set confirm=true to schedule the post");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const post = await createScheduledPost({
+          workspaceId,
+          instagramAccountId: input.instagramAccountId,
+          mediaType: input.mediaType,
+          mediaUrl: input.mediaUrl,
+          hostedMediaId: input.hostedMediaId,
+          caption: input.caption,
+          trialReel: input.trialReel,
+          graduationStrategy: input.graduationStrategy,
+          date: input.date,
+          time: input.time,
+        });
+        return textResult({
+          id: post.id,
+          status: post.status,
+          scheduledAtIst: formatIst(post.scheduledAt),
+          timezone: "Asia/Kolkata",
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "cancel_scheduled_post",
+    {
+      title: "Cancel scheduled post",
+      description: "Cancel a scheduled or failed calendar post. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        id: z.string(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async ({ confirm, id }) => {
+      try {
+        if (!confirm) {
+          return errorResult("Set confirm=true to cancel the scheduled post");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        await cancelScheduledPost(workspaceId, id);
+        return textResult({ id, status: "CANCELLED" });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : "Failed");
       }

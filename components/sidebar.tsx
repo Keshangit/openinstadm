@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   CaretUpDown,
+  CalendarBlank,
   ChartBar,
   ChartLine,
   ChatCircle,
@@ -55,6 +56,7 @@ const navSections: Array<{ label: string; items: NavItem[] }> = [
       { label: "Dashboard", href: "/dashboard", icon: SquaresFour },
       { label: "Overview", href: "/overview", icon: ChartLine },
       { label: "Analytics", href: "/analytics", icon: ChartBar },
+      { label: "Calendar", href: "/calendar", icon: CalendarBlank },
       { label: "Inbox", href: "/inbox", icon: ChatCircle },
     ],
   },

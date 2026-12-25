@@ -12,6 +12,7 @@ const PROTECTED_PREFIXES = [
   "/logs",
   "/overview",
   "/analytics",
+  "/calendar",
   "/settings",
 ];
 
@@ -69,6 +70,7 @@ export const config = {
     "/logs/:path*",
     "/overview/:path*",
     "/analytics/:path*",
+    "/calendar/:path*",
     "/settings/:path*",
     "/login",
   ],

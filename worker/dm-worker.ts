@@ -4,6 +4,7 @@ loadEnv();
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
+import { publishDueScheduledPosts } from "@/lib/calendar/schedule";
 import os from "node:os";
 
 const worker = createDMWorker();
@@ -20,6 +21,7 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 // and never need this sweep.
 const POLL_INTERVAL_MS = 90 * 60_000;
 const POLL_DISABLED = false;
+const SCHEDULE_INTERVAL_MS = 60_000;
 
 console.log(
   `[DM Worker] Started (poll=${POLL_DISABLED ? "disabled" : `${POLL_INTERVAL_MS / 60_000}min`}, heartbeat=30s)`
@@ -69,9 +71,30 @@ if (!POLL_DISABLED) {
   console.log("[DM Worker] Comment polling disabled — webhook-only mode");
 }
 
+let scheduleRunning = false;
+async function publishScheduled() {
+  if (scheduleRunning) return;
+  scheduleRunning = true;
+  try {
+    const results = await publishDueScheduledPosts();
+    if (results.length > 0) {
+      console.log("[DM Worker] Scheduled publish results:", results);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("[DM Worker] Scheduled publish failed:", message);
+  } finally {
+    scheduleRunning = false;
+  }
+}
+
+const scheduleTimer = setInterval(() => void publishScheduled(), SCHEDULE_INTERVAL_MS);
+setTimeout(() => void publishScheduled(), 15_000);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
+  clearInterval(scheduleTimer);
   if (pollTimer) clearTimeout(pollTimer);
   await worker.close();
   process.exit(0);

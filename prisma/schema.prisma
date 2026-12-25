@@ -76,6 +76,7 @@ model Workspace {
   operationalEvents OperationalEvent[]
   apiSnapshots      ApiSnapshot[]
   publishMedia      PublishMedia[]
+  scheduledPosts    ScheduledPost[]
 
   @@index([ownerId])
 }
@@ -95,6 +96,44 @@ model PublishMedia {
 
   @@index([workspaceId, expiresAt])
   @@index([expiresAt])
+}
+
+enum ScheduledPostStatus {
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+/// A reel or image queued to publish at a future IST time.
+model ScheduledPost {
+  id                   String              @id @default(cuid())
+  workspaceId          String
+  instagramAccountId   String
+  mediaType            String
+  mediaUrl             String
+  hostedMediaId        String?
+  caption              String?
+  trialReel            Boolean             @default(false)
+  graduationStrategy   String?
+  shareToFeed          Boolean             @default(true)
+  /// Instant the post should go live. Stored in UTC; the UI always uses IST.
+  scheduledAt          DateTime
+  timezone             String              @default("Asia/Kolkata")
+  status               ScheduledPostStatus @default(SCHEDULED)
+  containerId          String?
+  publishedMediaId     String?
+  permalink            String?
+  error                String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, scheduledAt])
+  @@index([status, scheduledAt])
 }
 
 model AiProviderCredential {
@@ -170,6 +209,7 @@ model InstagramAccount {
   followerSnapshots FollowerSnapshot[]
   mediaInsightSnapshots MediaInsightSnapshot[]
   apiSnapshots      ApiSnapshot[]
+  scheduledPosts    ScheduledPost[]
 
   @@index([workspaceId])
 }
