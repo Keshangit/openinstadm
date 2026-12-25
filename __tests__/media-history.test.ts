@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildViewHistory,
+  buildWatchHistory,
   normalizeSkipRate,
 } from "../lib/analytics/media-history";
 
@@ -24,6 +25,21 @@ describe("buildViewHistory", () => {
       { date: "2026-12-23", views: 100, gained: 100 },
       { date: "2026-12-24", views: 180, gained: 80 },
       { date: "2026-12-25", views: 210, gained: 30 },
+    ]);
+  });
+});
+
+describe("buildWatchHistory", () => {
+  it("keeps only days with a recorded average watch time", () => {
+    expect(
+      buildWatchHistory([
+        { date: "2026-12-24", avgWatchTimeMs: 4200 },
+        { date: "2026-12-25", avgWatchTimeMs: null },
+        { date: "2026-12-26", avgWatchTimeMs: 5100 },
+      ])
+    ).toEqual([
+      { date: "2026-12-24", avgWatchTimeMs: 4200 },
+      { date: "2026-12-26", avgWatchTimeMs: 5100 },
     ]);
   });
 });

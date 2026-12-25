@@ -7,6 +7,11 @@ export interface MediaViewPoint {
   gained: number;
 }
 
+export interface MediaWatchPoint {
+  date: string;
+  avgWatchTimeMs: number;
+}
+
 function utcDateOnly(date = new Date()): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
@@ -43,9 +48,25 @@ export function buildViewHistory(
   });
 }
 
+export function buildWatchHistory(
+  rows: Array<{ date: Date | string; avgWatchTimeMs: number | null }>
+): MediaWatchPoint[] {
+  return rows
+    .filter((row) => row.avgWatchTimeMs !== null)
+    .map((row) => ({
+      date: typeof row.date === "string" ? row.date.slice(0, 10) : isoDate(row.date),
+      avgWatchTimeMs: row.avgWatchTimeMs as number,
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export async function recordMediaViewSnapshots(
   instagramAccountId: string,
-  posts: Array<Pick<OverviewPost, "id" | "views" | "reach">>
+  posts: Array<
+    Pick<OverviewPost, "id" | "views" | "reach"> & {
+      avgWatchTimeMs?: number | null;
+    }
+  >
 ): Promise<void> {
   const date = utcDateOnly();
   await Promise.all(
@@ -64,10 +85,14 @@ export async function recordMediaViewSnapshots(
           date,
           views: post.views,
           reach: post.reach,
+          avgWatchTimeMs: post.avgWatchTimeMs ?? null,
         },
         update: {
           views: post.views,
           reach: post.reach,
+          ...(post.avgWatchTimeMs !== undefined
+            ? { avgWatchTimeMs: post.avgWatchTimeMs }
+            : {}),
         },
       })
     )
@@ -119,4 +144,16 @@ export async function getMediaViewHistory(
     select: { date: true, views: true },
   });
   return buildViewHistory(rows);
+}
+
+export async function getMediaWatchHistory(
+  instagramAccountId: string,
+  mediaId: string
+): Promise<MediaWatchPoint[]> {
+  const rows = await prisma.mediaInsightSnapshot.findMany({
+    where: { instagramAccountId, mediaId },
+    orderBy: { date: "asc" },
+    select: { date: true, avgWatchTimeMs: true },
+  });
+  return buildWatchHistory(rows);
 }

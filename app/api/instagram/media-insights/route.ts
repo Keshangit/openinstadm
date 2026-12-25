@@ -8,6 +8,7 @@ import {
 import { decryptToken } from "@/lib/meta/oauth";
 import {
   getMediaViewHistory,
+  getMediaWatchHistory,
   normalizeSkipRate,
   recordMediaHookSnapshot,
 } from "@/lib/analytics/media-history";
@@ -108,7 +109,10 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const history = await getMediaViewHistory(account.id, mediaId);
+  const [history, watchHistory] = await Promise.all([
+    getMediaViewHistory(account.id, mediaId),
+    getMediaWatchHistory(account.id, mediaId),
+  ]);
 
   return NextResponse.json({
     success: true,
@@ -121,6 +125,7 @@ export async function GET(request: NextRequest) {
       avgWatchTimeMs,
       totalWatchTimeMs,
       history,
+      watchHistory,
       insightsError,
     },
   });

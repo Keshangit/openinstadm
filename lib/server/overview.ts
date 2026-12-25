@@ -239,13 +239,36 @@ export async function loadOverviewDataImpl(
     INSIGHTS_CONCURRENCY,
     async (m) => {
       const metrics = isVideoLike(m)
-        ? ["views", "reach", "saved", "shares", "total_interactions"]
+        ? [
+            "views",
+            "reach",
+            "saved",
+            "shares",
+            "total_interactions",
+            "ig_reels_avg_watch_time",
+          ]
         : ["reach", "saved", "shares", "total_interactions"];
       try {
         const data = await getMediaInsights(accessToken, m.id, metrics);
         insightsAvailable = true;
         return data;
       } catch (err) {
+        if (isVideoLike(m)) {
+          try {
+            const data = await getMediaInsights(accessToken, m.id, [
+              "views",
+              "reach",
+              "saved",
+              "shares",
+              "total_interactions",
+            ]);
+            insightsAvailable = true;
+            return data;
+          } catch (fallbackErr) {
+            if (fallbackErr instanceof PermissionError) permissionDenied = true;
+            return null;
+          }
+        }
         if (err instanceof PermissionError) permissionDenied = true;
         return null;
       }
@@ -327,7 +350,15 @@ export async function loadOverviewDataImpl(
   };
 
   try {
-    await recordMediaViewSnapshots(account.id, posts);
+    await recordMediaViewSnapshots(
+      account.id,
+      posts.map((post, index) => {
+        const watch = insights[index]?.ig_reels_avg_watch_time;
+        return watch === undefined
+          ? post
+          : { ...post, avgWatchTimeMs: Math.round(watch) };
+      })
+    );
   } catch (err) {
     console.warn(
       "[Instagram Overview] Media view snapshot skipped:",

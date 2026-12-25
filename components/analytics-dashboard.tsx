@@ -10,7 +10,10 @@ import {
   Trophy,
 } from "@phosphor-icons/react";
 import AnalyticsTrendChart from "@/components/analytics-trend-chart";
-import AnalyticsViewsChart from "@/components/analytics-views-chart";
+import {
+  AnalyticsViewsChart,
+  AnalyticsWatchChart,
+} from "@/components/analytics-views-chart";
 import StatCard from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,7 +26,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { MediaViewPoint } from "@/lib/analytics/media-history";
+import type {
+  MediaViewPoint,
+  MediaWatchPoint,
+} from "@/lib/analytics/media-history";
 import {
   Select,
   SelectContent,
@@ -271,6 +277,7 @@ interface MediaInsightDetail {
   avgWatchTimeMs: number | null;
   totalWatchTimeMs: number | null;
   history: MediaViewPoint[];
+  watchHistory: MediaWatchPoint[];
   insightsError: string | null;
 }
 
@@ -325,6 +332,7 @@ function PostDetailSheet({
           avgWatchTimeMs: null,
           totalWatchTimeMs: null,
           history: [],
+          watchHistory: [],
           insightsError:
             error instanceof Error ? error.message : "Could not load reel insights",
         });
@@ -435,11 +443,27 @@ function PostDetailSheet({
               <AnalyticsViewsChart data={detail?.history ?? []} />
             )}
             <p className="text-xs text-muted-foreground">
-              Bars show new views gained each day. Instagram only returns the
-              current lifetime total, so this history starts when analytics
+              The line shows lifetime views recorded each day, so you can see
+              whether the reel is still climbing. History starts when analytics
               began recording.
             </p>
           </div>
+
+          {isReel && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Watch time over time</p>
+              {loading ? (
+                <Skeleton className="h-52 w-full" />
+              ) : (
+                <AnalyticsWatchChart data={detail?.watchHistory ?? []} />
+              )}
+              <p className="text-xs text-muted-foreground">
+                Average watch time recorded each day. Instagram does not publish
+                a past watch-time series, so this line grows as new days are
+                saved.
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             {metrics.map((metric) => (
