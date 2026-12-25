@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import {
+  getMediaDetails,
   getMediaInsights,
   PermissionError,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import {
+  buildRetentionCurve,
+  getMediaEngagementHistory,
   getMediaViewHistory,
-  getMediaWatchHistory,
   normalizeSkipRate,
   recordMediaHookSnapshot,
 } from "@/lib/analytics/media-history";
@@ -53,11 +55,14 @@ export async function GET(request: NextRequest) {
     ? [
         "views",
         "reach",
+        "saved",
+        "shares",
+        "total_interactions",
         "reels_skip_rate",
         "ig_reels_avg_watch_time",
         "ig_reels_video_view_total_time",
       ]
-    : ["views", "reach"];
+    : ["views", "reach", "saved", "shares", "total_interactions"];
 
   let insights: Awaited<ReturnType<typeof getMediaInsights>> | null = null;
   let insightsError: string | null = null;
@@ -69,6 +74,9 @@ export async function GET(request: NextRequest) {
         insights = await getMediaInsights(accessToken, mediaId, [
           "views",
           "reach",
+          "reels_skip_rate",
+          "ig_reels_avg_watch_time",
+          "ig_reels_video_view_total_time",
         ]);
       } catch (fallbackErr) {
         insightsError =
@@ -92,6 +100,29 @@ export async function GET(request: NextRequest) {
   const views = insights?.views ?? null;
   const reach = insights?.reach ?? null;
 
+  let mediaUrl: string | null = null;
+  let likes = insights?.likes ?? null;
+  let comments = insights?.comments ?? null;
+  try {
+    const media = await getMediaDetails(accessToken, mediaId);
+    mediaUrl = media.media_url ?? null;
+    likes = media.like_count ?? likes;
+    comments = media.comments_count ?? comments;
+  } catch (err) {
+    console.warn(
+      "[Media Insights] Media details unavailable:",
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  const saved = insights?.saved ?? null;
+  const shares = insights?.shares ?? null;
+  const interactions =
+    insights?.total_interactions ??
+    (likes === null && comments === null && saved === null && shares === null
+      ? null
+      : (likes ?? 0) + (comments ?? 0) + (saved ?? 0) + (shares ?? 0));
+
   try {
     await recordMediaHookSnapshot({
       instagramAccountId: account.id,
@@ -101,6 +132,11 @@ export async function GET(request: NextRequest) {
       skipRate,
       avgWatchTimeMs:
         avgWatchTimeMs === null ? null : Math.round(avgWatchTimeMs),
+      likes,
+      comments,
+      saved,
+      shares,
+      interactions,
     });
   } catch (err) {
     console.warn(
@@ -109,9 +145,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const [history, watchHistory] = await Promise.all([
+  const [history, engagementHistory] = await Promise.all([
     getMediaViewHistory(account.id, mediaId),
-    getMediaWatchHistory(account.id, mediaId),
+    getMediaEngagementHistory(account.id, mediaId),
   ]);
 
   return NextResponse.json({
@@ -124,8 +160,12 @@ export async function GET(request: NextRequest) {
       hookHoldRate: skipRate === null ? null : Math.max(0, 1 - skipRate),
       avgWatchTimeMs,
       totalWatchTimeMs,
+      mediaUrl,
       history,
-      watchHistory,
+      engagementHistory,
+      retention: buildRetentionCurve(skipRate),
+      avgWatchSeconds:
+        avgWatchTimeMs === null ? null : Number((avgWatchTimeMs / 1000).toFixed(1)),
       insightsError,
     },
   });

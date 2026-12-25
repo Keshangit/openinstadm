@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildEngagementHistory,
+  buildRetentionCurve,
   buildViewHistory,
   buildWatchHistory,
   normalizeSkipRate,
@@ -25,6 +27,39 @@ describe("buildViewHistory", () => {
       { date: "2026-12-23", views: 100, gained: 100 },
       { date: "2026-12-24", views: 180, gained: 80 },
       { date: "2026-12-25", views: 210, gained: 30 },
+    ]);
+  });
+});
+
+describe("buildRetentionCurve", () => {
+  it("plots the official 3-second hold as remaining viewers", () => {
+    expect(buildRetentionCurve(0.4)).toEqual([
+      { second: 0, label: "0s", viewersPct: 100 },
+      { second: 3, label: "3s", viewersPct: 60 },
+    ]);
+    expect(buildRetentionCurve(null)).toEqual([]);
+  });
+});
+
+describe("buildEngagementHistory", () => {
+  it("computes engagement against reach when available", () => {
+    expect(
+      buildEngagementHistory([
+        { date: "2026-12-24", interactions: 20, reach: 100, views: 150 },
+        { date: "2026-12-25", interactions: null, reach: 120, views: 180 },
+        { date: "2026-12-26", interactions: 30, reach: null, views: 200 },
+      ])
+    ).toEqual([
+      {
+        date: "2026-12-24",
+        interactions: 20,
+        engagementRate: 0.2,
+      },
+      {
+        date: "2026-12-26",
+        interactions: 30,
+        engagementRate: 0.15,
+      },
     ]);
   });
 });

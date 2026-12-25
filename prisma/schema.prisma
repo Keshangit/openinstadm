@@ -213,6 +213,11 @@ model MediaInsightSnapshot {
   /// First-3-second skip rate, stored as a 0-1 ratio when Instagram returns it.
   skipRate           Float?
   avgWatchTimeMs     Int?
+  likes              Int?
+  comments           Int?
+  saved              Int?
+  shares             Int?
+  interactions       Int?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

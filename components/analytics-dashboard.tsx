@@ -11,8 +11,9 @@ import {
 } from "@phosphor-icons/react";
 import AnalyticsTrendChart from "@/components/analytics-trend-chart";
 import {
+  AnalyticsEngagementChart,
+  AnalyticsRetentionChart,
   AnalyticsViewsChart,
-  AnalyticsWatchChart,
 } from "@/components/analytics-views-chart";
 import StatCard from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
@@ -27,8 +28,9 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import type {
+  MediaEngagementPoint,
   MediaViewPoint,
-  MediaWatchPoint,
+  RetentionPoint,
 } from "@/lib/analytics/media-history";
 import {
   Select,
@@ -275,10 +277,39 @@ interface MediaInsightDetail {
   skipRate: number | null;
   hookHoldRate: number | null;
   avgWatchTimeMs: number | null;
+  avgWatchSeconds: number | null;
   totalWatchTimeMs: number | null;
+  mediaUrl: string | null;
   history: MediaViewPoint[];
-  watchHistory: MediaWatchPoint[];
+  engagementHistory: MediaEngagementPoint[];
+  retention: RetentionPoint[];
   insightsError: string | null;
+}
+
+function useVideoDuration(url: string | null): number | null {
+  const [loaded, setLoaded] = useState<{ url: string; duration: number } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!url) return;
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.src = url;
+    const onLoaded = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        setLoaded({ url, duration: Number(video.duration.toFixed(1)) });
+      }
+    };
+    video.addEventListener("loadedmetadata", onLoaded);
+    return () => {
+      video.removeEventListener("loadedmetadata", onLoaded);
+      video.src = "";
+    };
+  }, [url]);
+
+  if (!url || loaded?.url !== url) return null;
+  return loaded.duration;
 }
 
 function formatWatchTime(ms: number | null): string {
@@ -305,6 +336,7 @@ function PostDetailSheet({
 }) {
   const [detail, setDetail] = useState<MediaInsightDetail | null>(null);
   const loading = open && Boolean(post) && detail === null;
+  const durationSeconds = useVideoDuration(detail?.mediaUrl ?? null);
 
   useEffect(() => {
     if (!open || !post) return;
@@ -330,9 +362,12 @@ function PostDetailSheet({
           skipRate: null,
           hookHoldRate: null,
           avgWatchTimeMs: null,
+          avgWatchSeconds: null,
           totalWatchTimeMs: null,
+          mediaUrl: null,
           history: [],
-          watchHistory: [],
+          engagementHistory: [],
+          retention: [],
           insightsError:
             error instanceof Error ? error.message : "Could not load reel insights",
         });
@@ -364,7 +399,7 @@ function PostDetailSheet({
         <SheetHeader>
           <SheetTitle>{isReel ? "Reel report" : "Post report"}</SheetTitle>
           <SheetDescription>
-            Lifetime performance, hook hold, and views recorded over time.
+            Lifetime performance, views over time, where viewers left, and engagement.
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-4 px-4 pb-6">
@@ -425,6 +460,25 @@ function PostDetailSheet({
                     label="Total watch time"
                     value={formatWatchTime(detail?.totalWatchTimeMs ?? null)}
                   />
+                  <Metric
+                    label="Avg watched"
+                    value={
+                      durationSeconds && detail?.avgWatchSeconds
+                        ? `${Math.min(
+                            100,
+                            (detail.avgWatchSeconds / durationSeconds) * 100
+                          ).toFixed(0)}% of reel`
+                        : "—"
+                    }
+                  />
+                  <Metric
+                    label="Reel length"
+                    value={
+                      durationSeconds === null
+                        ? "—"
+                        : `${durationSeconds.toFixed(1)}s`
+                    }
+                  />
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
@@ -451,19 +505,37 @@ function PostDetailSheet({
 
           {isReel && (
             <div className="space-y-2">
-              <p className="text-sm font-medium">Watch time over time</p>
+              <p className="text-sm font-medium">Watch-time views %</p>
               {loading ? (
                 <Skeleton className="h-52 w-full" />
               ) : (
-                <AnalyticsWatchChart data={detail?.watchHistory ?? []} />
+                <AnalyticsRetentionChart
+                  data={detail?.retention ?? []}
+                  avgWatchSeconds={detail?.avgWatchSeconds ?? null}
+                  durationSeconds={durationSeconds}
+                />
               )}
               <p className="text-xs text-muted-foreground">
-                Average watch time recorded each day. Instagram does not publish
-                a past watch-time series, so this line grows as new days are
-                saved.
+                The line shows the share of viewers still watching. Instagram
+                reports the drop after the first 3 seconds. The dashed marker is
+                where the average viewer left. The official API does not return
+                a second-by-second retention curve.
               </p>
             </div>
           )}
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Engagement over time</p>
+            {loading ? (
+              <Skeleton className="h-52 w-full" />
+            ) : (
+              <AnalyticsEngagementChart data={detail?.engagementHistory ?? []} />
+            )}
+            <p className="text-xs text-muted-foreground">
+              Likes, comments, saves, and shares recorded each day. History
+              starts when analytics began recording.
+            </p>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             {metrics.map((metric) => (

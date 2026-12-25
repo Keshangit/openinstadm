@@ -651,6 +651,21 @@ export async function getAllUserMedia(
   return results.slice(0, max);
 }
 
+/** Fetch a single media object, including the playback URL when Instagram returns it. */
+export async function getMediaDetails(
+  accessToken: string,
+  mediaId: string
+): Promise<Pick<InstagramMedia, "id" | "media_type" | "media_url" | "thumbnail_url" | "like_count" | "comments_count">> {
+  const url = new URL(`${instagramGraphBase()}/${mediaId}`);
+  url.searchParams.set(
+    "fields",
+    "id,media_type,media_url,thumbnail_url,like_count,comments_count"
+  );
+  url.searchParams.set("access_token", accessToken);
+  const response = await fetch(url.toString());
+  return handleResponse(response);
+}
+
 /**
  * Fetch per-media insight metrics (views, reach, saved, shares, etc.).
  *
