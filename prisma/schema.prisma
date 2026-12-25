@@ -75,8 +75,26 @@ model Workspace {
   webhookEvents     WebhookEvent[]
   operationalEvents OperationalEvent[]
   apiSnapshots      ApiSnapshot[]
+  publishMedia      PublishMedia[]
 
   @@index([ownerId])
+}
+
+/// Temporary public media host so Instagram can fetch a file Claude asked us
+/// to publish. Rows expire after a day; Instagram only needs the URL while
+/// the container is processing.
+model PublishMedia {
+  id          String   @id @default(cuid())
+  workspaceId String
+  contentType String
+  bytes       Bytes
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, expiresAt])
+  @@index([expiresAt])
 }
 
 model AiProviderCredential {

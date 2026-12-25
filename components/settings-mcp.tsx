@@ -32,8 +32,8 @@ export default function SettingsMcp({
             Claude MCP
           </h2>
           <p className="text-sm text-muted-foreground">
-            Connect Claude to this workspace and ask about post analytics,
-            views, watch-time hold, and engagement.
+            Connect Claude to this workspace to read analytics, publish reels
+            or trial reels with a caption, and create comment-to-DM campaigns.
           </p>
         </div>
         <Separator />
@@ -76,6 +76,10 @@ export default function SettingsMcp({
               Bearer plus the key.
             </li>
             <li>Turn the connector on in a chat and ask about a reel.</li>
+            <li>
+              To publish, reconnect Instagram so the token includes content
+              publish, then give Claude a public video URL and caption.
+            </li>
           </ol>
         </div>
       </CardContent>

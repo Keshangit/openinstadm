@@ -11,10 +11,10 @@ const handler = createMcpHandler(
   {
     serverInfo: {
       name: "openinstadm-analytics",
-      version: "1.0.0",
+      version: "1.1.0",
     },
     instructions:
-      "Read-only Instagram analytics for this OpenInstaDM workspace. Start with list_instagram_accounts or get_analytics_overview, then list_posts and get_post_report.",
+      "Instagram analytics, publishing, and campaigns for this OpenInstaDM workspace. Read tools include get_analytics_overview, list_posts, and get_post_report. Write tools publish_instagram_post, finish_instagram_publish, and create_campaign require confirm=true. Publishing needs a public HTTPS media URL or a file uploaded to /api/mcp/media.",
   }
 );
 

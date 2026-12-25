@@ -13,6 +13,15 @@ import {
 } from "@/lib/server/overview";
 import { getFollowerHistory } from "@/lib/reports/follower-history";
 import { resolveMcpWorkspaceId } from "@/lib/mcp/auth";
+import { createCampaignForWorkspace } from "@/lib/campaigns/create";
+import { getCampaignList } from "@/lib/server/automations";
+import { decryptToken } from "@/lib/meta/oauth";
+import { getPublishingLimit } from "@/lib/meta/publish";
+import {
+  finishInstagramPublish,
+  publishInstagramMedia,
+  resolvePublishMediaUrl,
+} from "@/lib/publish/instagram";
 
 function textResult(data: unknown) {
   return {
@@ -290,6 +299,258 @@ export function registerAnalyticsTools(server: McpServer) {
         return textResult({
           account: { id: account.id, username: account.username },
           history,
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_publish_setup",
+    {
+      title: "Get publish setup",
+      description:
+        "Check whether Instagram publishing is ready, including remaining publish quota. Publishing needs a public HTTPS media URL, or a file uploaded to /api/mcp/media.",
+      inputSchema: z.object({
+        instagramAccountId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ instagramAccountId }) => {
+      try {
+        const workspaceId = await resolveMcpWorkspaceId();
+        const account = await getWorkspaceInstagramAccount(
+          workspaceId,
+          instagramAccountId ?? null
+        );
+        if (!account) return errorResult("Instagram account not connected");
+        let publishingLimit: unknown = null;
+        let permissionError: string | null = null;
+        try {
+          publishingLimit = await getPublishingLimit(
+            decryptToken(account.accessToken),
+            account.instagramId
+          );
+        } catch (err) {
+          permissionError =
+            err instanceof Error
+              ? err.message
+              : "Could not read publishing limit";
+        }
+        return textResult({
+          account: { id: account.id, username: account.username },
+          publishingLimit,
+          permissionError,
+          reconnectRequired: Boolean(permissionError),
+          notes: [
+            "Reconnect Instagram after this update so the token includes content publish.",
+            "Enable instagram_business_content_publish on the Meta app.",
+            "mediaUrl must be a public HTTPS JPEG or MP4/MOV.",
+            "Trial reels are shown to non-followers first.",
+          ],
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "publish_instagram_post",
+    {
+      title: "Publish Instagram post",
+      description:
+        "Publish a reel or image to Instagram with a caption. Set trialReel to true to publish a trial reel. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z
+          .boolean()
+          .describe("Must be true. This posts live to Instagram."),
+        mediaUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe("Public HTTPS URL of a JPEG or MP4/MOV"),
+        hostedMediaId: z
+          .string()
+          .optional()
+          .describe("Id returned by POST /api/mcp/media"),
+        caption: z.string().max(2200).optional(),
+        mediaType: z.enum(["REELS", "IMAGE"]).optional(),
+        trialReel: z.boolean().optional(),
+        graduationStrategy: z.enum(["MANUAL", "SS_PERFORMANCE"]).optional(),
+        shareToFeed: z.boolean().optional(),
+        instagramAccountId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (input) => {
+      try {
+        if (!input.confirm) {
+          return errorResult("Set confirm=true to publish to Instagram");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const account = await getWorkspaceInstagramAccount(
+          workspaceId,
+          input.instagramAccountId ?? null
+        );
+        if (!account) return errorResult("Instagram account not connected");
+        const mediaType = input.mediaType ?? "REELS";
+        if (input.trialReel && mediaType !== "REELS") {
+          return errorResult("Trial posts must be reels");
+        }
+        const mediaUrl = await resolvePublishMediaUrl({
+          workspaceId,
+          mediaUrl: input.mediaUrl,
+          hostedMediaId: input.hostedMediaId,
+        });
+        const result = await publishInstagramMedia({
+          account,
+          mediaType,
+          mediaUrl,
+          caption: input.caption,
+          shareToFeed: input.shareToFeed,
+          trialGraduationStrategy: input.trialReel
+            ? input.graduationStrategy ?? "MANUAL"
+            : undefined,
+        });
+        return textResult(result);
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "finish_instagram_publish",
+    {
+      title: "Finish Instagram publish",
+      description:
+        "Finish publishing a reel after Instagram finishes processing the container.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        containerId: z.string(),
+        instagramAccountId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async ({ confirm, containerId, instagramAccountId }) => {
+      try {
+        if (!confirm) {
+          return errorResult("Set confirm=true to publish to Instagram");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const account = await getWorkspaceInstagramAccount(
+          workspaceId,
+          instagramAccountId ?? null
+        );
+        if (!account) return errorResult("Instagram account not connected");
+        return textResult(
+          await finishInstagramPublish({ account, containerId })
+        );
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "list_campaigns",
+    {
+      title: "List campaigns",
+      description: "List comment-to-DM campaigns in this workspace.",
+      inputSchema: z.object({
+        instagramAccountId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ instagramAccountId }) => {
+      try {
+        const workspaceId = await resolveMcpWorkspaceId();
+        const campaigns = await getCampaignList(
+          workspaceId,
+          instagramAccountId ?? null
+        );
+        return textResult({
+          campaigns: campaigns.map((campaign) => ({
+            id: campaign.id,
+            name: campaign.name,
+            isActive: campaign.isActive,
+            postId: campaign.postId,
+            pendingNextReel: campaign.pendingNextReel,
+            matchAnyPost: campaign.matchAnyPost,
+            keywords: campaign.keywords,
+            matchAnyWord: campaign.matchAnyWord,
+            dmMessage: campaign.dmMessage,
+          })),
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "create_campaign",
+    {
+      title: "Create campaign",
+      description:
+        "Create a comment-to-DM campaign. Target a postId, the next reel, or any post. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        name: z.string(),
+        dmMessage: z.string(),
+        keywords: z.array(z.string()).optional(),
+        matchAnyWord: z.boolean().optional(),
+        postId: z.string().optional(),
+        postUrl: z.string().url().optional(),
+        pendingNextReel: z.boolean().optional(),
+        matchAnyPost: z.boolean().optional(),
+        instagramAccountId: z.string().optional(),
+        goal: z.string().optional(),
+        publicReplyEnabled: z.boolean().optional(),
+        publicReplyMessage: z.string().optional(),
+        trackedDestinationUrl: z.string().url().optional(),
+        openingDmEnabled: z.boolean().optional(),
+        openingDmMessage: z.string().optional(),
+        openingDmButtonLabel: z.string().optional(),
+        isActive: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async (input) => {
+      try {
+        if (!input.confirm) {
+          return errorResult("Set confirm=true to create the campaign");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const campaign = await createCampaignForWorkspace(workspaceId, {
+          name: input.name,
+          dmMessage: input.dmMessage,
+          keywords: input.keywords ?? [],
+          matchAnyWord: input.matchAnyWord ?? false,
+          postId: input.postId,
+          postUrl: input.postUrl,
+          pendingNextReel: input.pendingNextReel ?? false,
+          matchAnyPost: input.matchAnyPost ?? false,
+          instagramAccountId: input.instagramAccountId,
+          goal: input.goal,
+          publicReplyEnabled: input.publicReplyEnabled ?? false,
+          publicReplyMessage: input.publicReplyMessage,
+          trackedDestinationUrl: input.trackedDestinationUrl,
+          openingDmEnabled: input.openingDmEnabled ?? false,
+          openingDmMessage: input.openingDmMessage,
+          openingDmButtonLabel: input.openingDmButtonLabel,
+          isActive: input.isActive ?? true,
+        });
+        return textResult({
+          id: campaign.id,
+          name: campaign.name,
+          postId: campaign.postId,
+          pendingNextReel: campaign.pendingNextReel,
+          matchAnyPost: campaign.matchAnyPost,
+          keywords: campaign.keywords,
+          isActive: campaign.isActive,
         });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : "Failed");
