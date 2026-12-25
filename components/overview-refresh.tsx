@@ -41,7 +41,7 @@ export default function OverviewRefresh({
       // Only re-render on success — a failed refetch would just paint the same
       // snapshot back, and the button state must not imply fresh data.
       if (res.ok) {
-        gooeyToast.success("Overview refreshed");
+        gooeyToast.success("Instagram stats refreshed");
         router.refresh();
       } else {
         gooeyToast.error("Could not refresh overview");
