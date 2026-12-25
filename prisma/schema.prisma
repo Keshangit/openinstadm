@@ -150,6 +150,7 @@ model InstagramAccount {
   dmLogs            DmLog[]
   linkClicks        LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  mediaInsightSnapshots MediaInsightSnapshot[]
   apiSnapshots      ApiSnapshot[]
 
   @@index([workspaceId])
@@ -196,6 +197,29 @@ model FollowerSnapshot {
 
   @@unique([instagramAccountId, date])
   @@index([instagramAccountId, date])
+}
+
+/// Daily lifetime insight totals for one Instagram media object.
+/// Instagram only returns the current lifetime count, so a views-over-time
+/// chart exists only because we record these rows ourselves.
+model MediaInsightSnapshot {
+  id                 String   @id @default(cuid())
+  instagramAccountId String
+  mediaId            String
+  /// Midnight UTC of the day this reading belongs to.
+  date               DateTime @db.Date
+  views              Int?
+  reach              Int?
+  /// First-3-second skip rate, stored as a 0-1 ratio when Instagram returns it.
+  skipRate           Float?
+  avgWatchTimeMs     Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, mediaId, date])
+  @@index([instagramAccountId, mediaId, date])
 }
 
 model Automation {

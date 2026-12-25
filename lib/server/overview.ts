@@ -18,6 +18,7 @@ import {
   getApiSnapshot,
   setApiSnapshot,
 } from "@/lib/server/api-snapshots";
+import { recordMediaViewSnapshots } from "@/lib/analytics/media-history";
 
 // Safety ceiling for "all time": bounds pagination and the number of
 // per-media insight requests so we can't hammer the API or time out.
@@ -201,6 +202,14 @@ export async function loadOverviewDataImpl(
     bypass: refresh,
   });
   if (cached) {
+    try {
+      await recordMediaViewSnapshots(account.id, cached.data.posts);
+    } catch (err) {
+      console.warn(
+        "[Instagram Overview] Media view snapshot skipped:",
+        err instanceof Error ? err.message : err
+      );
+    }
     return {
       data: {
         ...cached.data,
@@ -316,6 +325,15 @@ export async function loadOverviewDataImpl(
     totals,
     posts,
   };
+
+  try {
+    await recordMediaViewSnapshots(account.id, posts);
+  } catch (err) {
+    console.warn(
+      "[Instagram Overview] Media view snapshot skipped:",
+      err instanceof Error ? err.message : err
+    );
+  }
 
   const snapshot = await setApiSnapshot(
     {

@@ -147,7 +147,7 @@ async function AnalyticsContent({
         </Alert>
       )}
 
-      <AnalyticsDashboard posts={data.posts} />
+      <AnalyticsDashboard posts={data.posts} accountId={account.id} />
     </div>
   );
 }

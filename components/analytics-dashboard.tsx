@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChartLineUp,
   Fire,
@@ -10,10 +10,20 @@ import {
   Trophy,
 } from "@phosphor-icons/react";
 import AnalyticsTrendChart from "@/components/analytics-trend-chart";
+import AnalyticsViewsChart from "@/components/analytics-views-chart";
 import StatCard from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { MediaViewPoint } from "@/lib/analytics/media-history";
 import {
   Select,
   SelectContent,
@@ -50,13 +60,18 @@ function formatDate(iso: string): string {
   });
 }
 
-export default function AnalyticsDashboard({ posts }: { posts: OverviewPost[] }) {
+export default function AnalyticsDashboard({
+  posts,
+  accountId,
+}: {
+  posts: OverviewPost[];
+  accountId: string;
+}) {
   const analytics = useMemo(() => buildPostAnalytics(posts), [posts]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("score");
-  const [selectedId, setSelectedId] = useState<string | null>(
-    analytics.topPost?.id ?? null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -80,10 +95,12 @@ export default function AnalyticsDashboard({ posts }: { posts: OverviewPost[] })
   }, [analytics.posts, query, sort]);
 
   const selected =
-    visible.find((post) => post.id === selectedId) ??
-    analytics.posts.find((post) => post.id === selectedId) ??
-    visible[0] ??
-    null;
+    analytics.posts.find((post) => post.id === selectedId) ?? null;
+
+  function openPost(postId: string) {
+    setSelectedId(postId);
+    setSheetOpen(true);
+  }
 
   return (
     <div className="space-y-6">
@@ -148,7 +165,7 @@ export default function AnalyticsDashboard({ posts }: { posts: OverviewPost[] })
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(20rem,0.8fr)]">
+      <div>
         <Card>
           <CardHeader className="gap-3">
             <CardTitle>Post leaderboard</CardTitle>
@@ -186,10 +203,8 @@ export default function AnalyticsDashboard({ posts }: { posts: OverviewPost[] })
                   <button
                     key={post.id}
                     type="button"
-                    onClick={() => setSelectedId(post.id)}
-                    className={`flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-muted/40 ${
-                      selected?.id === post.id ? "bg-muted/50" : ""
-                    }`}
+                    onClick={() => openPost(post.id)}
+                    className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-muted/40"
                   >
                     <span className="w-8 shrink-0 text-center text-sm font-semibold tabular-nums text-muted-foreground">
                       {post.rank}
@@ -236,29 +251,88 @@ export default function AnalyticsDashboard({ posts }: { posts: OverviewPost[] })
             )}
           </CardContent>
         </Card>
-
-        <PostDetail post={selected} medianViews={analytics.medianViews} />
       </div>
+
+      <PostDetailSheet
+        key={selectedId ?? "none"}
+        post={selected}
+        accountId={accountId}
+        medianViews={analytics.medianViews}
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+      />
     </div>
   );
 }
 
-function PostDetail({
+interface MediaInsightDetail {
+  skipRate: number | null;
+  hookHoldRate: number | null;
+  avgWatchTimeMs: number | null;
+  totalWatchTimeMs: number | null;
+  history: MediaViewPoint[];
+  insightsError: string | null;
+}
+
+function formatWatchTime(ms: number | null): string {
+  if (ms === null) return "—";
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return `${minutes}m ${rest}s`;
+}
+
+function PostDetailSheet({
   post,
+  accountId,
   medianViews,
+  open,
+  onOpenChange,
 }: {
   post: ScoredPost | null;
+  accountId: string;
   medianViews: number | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  if (!post) {
-    return (
-      <Card>
-        <CardContent className="py-16 text-center text-sm text-muted-foreground">
-          Select a post to see its lifetime numbers
-        </CardContent>
-      </Card>
-    );
-  }
+  const [detail, setDetail] = useState<MediaInsightDetail | null>(null);
+  const loading = open && Boolean(post) && detail === null;
+
+  useEffect(() => {
+    if (!open || !post) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      mediaId: post.id,
+      mediaType: post.mediaType,
+      instagramAccountId: accountId,
+    });
+    fetch(`/api/instagram/media-insights?${params}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.error ?? "Could not load reel insights");
+        }
+        setDetail(payload.data as MediaInsightDetail);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setDetail({
+          skipRate: null,
+          hookHoldRate: null,
+          avgWatchTimeMs: null,
+          totalWatchTimeMs: null,
+          history: [],
+          insightsError:
+            error instanceof Error ? error.message : "Could not load reel insights",
+        });
+      })
+    return () => controller.abort();
+  }, [open, post, accountId]);
+
+  if (!post) return null;
 
   const metrics = [
     { label: "Views", value: formatNumber(post.views) },
@@ -274,65 +348,134 @@ function PostDetail({
     },
   ];
 
+  const isReel = post.mediaType === "REELS" || post.mediaType === "VIDEO";
+
   return (
-    <Card className="h-fit xl:sticky xl:top-20">
-      <CardHeader>
-        <CardTitle>Lifetime post report</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="overflow-hidden rounded-xl bg-muted">
-          {post.thumbnailUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={post.thumbnailUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="aspect-4/5 w-full object-cover"
-            />
-          ) : (
-            <div className="flex aspect-4/5 items-center justify-center text-muted-foreground">
-              <ImageSquare className="size-8" />
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetHeader>
+          <SheetTitle>{isReel ? "Reel report" : "Post report"}</SheetTitle>
+          <SheetDescription>
+            Lifetime performance, hook hold, and views recorded over time.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="space-y-4 px-4 pb-6">
+          <div className="overflow-hidden rounded-xl bg-muted">
+            {post.thumbnailUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={post.thumbnailUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="aspect-4/5 w-full object-cover"
+              />
+            ) : (
+              <div className="flex aspect-4/5 items-center justify-center text-muted-foreground">
+                <ImageSquare className="size-8" />
+              </div>
+            )}
+          </div>
+          <div>
+            <p className="text-sm font-medium">{post.caption || "Untitled post"}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {mediaTypeLabel(post.mediaType)} · {formatDate(post.timestamp)}
+            </p>
+          </div>
+          <div className="flex items-end justify-between">
+            <div>
+              <p className="text-3xl font-semibold tabular-nums">{post.score}</p>
+              <p className="text-xs text-muted-foreground">Performance score</p>
+            </div>
+            <Badge variant="outline">Rank #{post.rank}</Badge>
+          </div>
+
+          {isReel && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Hook performance</p>
+              {loading ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Skeleton className="h-16" />
+                  <Skeleton className="h-16" />
+                  <Skeleton className="h-16" />
+                  <Skeleton className="h-16" />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <Metric
+                    label="3s hold rate"
+                    value={formatRate(detail?.hookHoldRate ?? null)}
+                  />
+                  <Metric
+                    label="3s skip rate"
+                    value={formatRate(detail?.skipRate ?? null)}
+                  />
+                  <Metric
+                    label="Avg watch time"
+                    value={formatWatchTime(detail?.avgWatchTimeMs ?? null)}
+                  />
+                  <Metric
+                    label="Total watch time"
+                    value={formatWatchTime(detail?.totalWatchTimeMs ?? null)}
+                  />
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Hold rate is the share of first plays that stayed past the first
+                3 seconds. Instagram estimates skip rate and does not publish a
+                daily hook history.
+              </p>
             </div>
           )}
-        </div>
-        <div>
-          <p className="text-sm font-medium">{post.caption || "Untitled post"}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {mediaTypeLabel(post.mediaType)} · {formatDate(post.timestamp)}
-          </p>
-        </div>
-        <div className="flex items-end justify-between">
-          <div>
-            <p className="text-3xl font-semibold tabular-nums">{post.score}</p>
-            <p className="text-xs text-muted-foreground">Performance score</p>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Views over time</p>
+            {loading ? (
+              <Skeleton className="h-52 w-full" />
+            ) : (
+              <AnalyticsViewsChart data={detail?.history ?? []} />
+            )}
+            <p className="text-xs text-muted-foreground">
+              Bars show new views gained each day. Instagram only returns the
+              current lifetime total, so this history starts when analytics
+              began recording.
+            </p>
           </div>
-          <Badge variant="outline">Rank #{post.rank}</Badge>
+
+          <div className="grid grid-cols-2 gap-2">
+            {metrics.map((metric) => (
+              <Metric key={metric.label} label={metric.label} value={metric.value} />
+            ))}
+          </div>
+          {medianViews !== null && (
+            <p className="text-xs text-muted-foreground">
+              Account median is {formatNumber(Math.round(medianViews))} views.
+              Score compares this post with others of the same format.
+            </p>
+          )}
+          {detail?.insightsError && (
+            <p className="text-xs text-muted-foreground">{detail.insightsError}</p>
+          )}
+          {post.permalink && (
+            <a
+              href={post.permalink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex text-sm font-medium text-primary hover:underline"
+            >
+              Open on Instagram
+            </a>
+          )}
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          {metrics.map((metric) => (
-            <div key={metric.label} className="rounded-lg border border-border px-3 py-2">
-              <p className="text-xs text-muted-foreground">{metric.label}</p>
-              <p className="text-sm font-semibold tabular-nums">{metric.value}</p>
-            </div>
-          ))}
-        </div>
-        {medianViews !== null && (
-          <p className="text-xs text-muted-foreground">
-            Account median is {formatNumber(Math.round(medianViews))} views.
-            Score compares this post with others of the same format.
-          </p>
-        )}
-        {post.permalink && (
-          <a
-            href={post.permalink}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex text-sm font-medium text-primary hover:underline"
-          >
-            Open on Instagram
-          </a>
-        )}
-      </CardContent>
-    </Card>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-border px-3 py-2">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-sm font-semibold tabular-nums">{value}</p>
+    </div>
   );
 }
