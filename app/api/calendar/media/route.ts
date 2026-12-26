@@ -24,6 +24,7 @@ export async function POST(request: Request) {
   if (!(file instanceof File)) {
     return NextResponse.json({ success: false, error: "file is required" }, { status: 400 });
   }
+  const purpose = form.get("kind") === "cover" ? "cover" : "media";
 
   try {
     const stored = await storePublishMedia({
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
       contentType: file.type || "application/octet-stream",
       bytes: new Uint8Array(await file.arrayBuffer()),
       expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      purpose,
     });
     return NextResponse.json({ success: true, data: stored });
   } catch (err) {

@@ -4,6 +4,7 @@ import { istLocalToUtc } from "@/lib/calendar/ist";
 import {
   finishInstagramPublish,
   publishInstagramMedia,
+  resolvePublishCoverUrl,
   resolvePublishMediaUrl,
 } from "@/lib/publish/instagram";
 import { getPublishMedia, hostedMediaUrl } from "@/lib/publish/media-store";
@@ -14,6 +15,8 @@ export async function createScheduledPost(params: {
   mediaType?: "IMAGE" | "REELS";
   mediaUrl?: string | null;
   hostedMediaId?: string | null;
+  coverUrl?: string | null;
+  hostedCoverId?: string | null;
   caption?: string | null;
   trialReel?: boolean;
   graduationStrategy?: "MANUAL" | "SS_PERFORMANCE";
@@ -60,6 +63,21 @@ export async function createScheduledPost(params: {
     });
   }
 
+  const cover = await resolvePublishCoverUrl({
+    workspaceId: params.workspaceId,
+    mediaType,
+    coverUrl: params.coverUrl,
+    hostedCoverId: params.hostedCoverId,
+  });
+  if (cover.hostedCoverId) {
+    await prisma.publishMedia.update({
+      where: { id: cover.hostedCoverId },
+      data: {
+        expiresAt: new Date(scheduledAt.getTime() + 24 * 60 * 60 * 1000),
+      },
+    });
+  }
+
   return prisma.scheduledPost.create({
     data: {
       workspaceId: params.workspaceId,
@@ -67,6 +85,8 @@ export async function createScheduledPost(params: {
       mediaType,
       mediaUrl,
       hostedMediaId,
+      coverUrl: cover.coverUrl,
+      hostedCoverId: cover.hostedCoverId,
       caption: params.caption?.trim() || null,
       trialReel: Boolean(params.trialReel),
       graduationStrategy: params.trialReel
@@ -135,6 +155,7 @@ export async function publishDueScheduledPosts(limit = 5) {
             mediaType: post.mediaType === "IMAGE" ? "IMAGE" : "REELS",
             mediaUrl: post.mediaUrl,
             caption: post.caption ?? undefined,
+            coverUrl: post.coverUrl ?? undefined,
             shareToFeed: post.shareToFeed,
             trialGraduationStrategy: post.trialReel
               ? post.graduationStrategy === "SS_PERFORMANCE"

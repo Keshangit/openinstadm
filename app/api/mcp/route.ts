@@ -14,7 +14,7 @@ const handler = createMcpHandler(
       version: "1.1.0",
     },
     instructions:
-      "Instagram analytics, publishing, calendar, and campaigns for this OpenInstaDM workspace. Calendar times are IST. Write tools require confirm=true. create_campaign can set dmTriggerEnabled so a DM keyword sends the campaign reply. Publishing needs a public HTTPS media URL or a file uploaded to /api/mcp/media.",
+      "Instagram analytics, publishing, calendar, and campaigns for this OpenInstaDM workspace. Calendar times are IST. Write tools require confirm=true. Reels can include a JPEG cover photo via coverUrl or hostedCoverId. create_campaign can set dmTriggerEnabled so a DM keyword sends the campaign reply. Publishing needs a public HTTPS media URL or a file uploaded to /api/mcp/media.",
   }
 );
 

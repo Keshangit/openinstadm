@@ -114,6 +114,8 @@ model ScheduledPost {
   mediaType            String
   mediaUrl             String
   hostedMediaId        String?
+  coverUrl             String?
+  hostedCoverId        String?
   caption              String?
   trialReel            Boolean             @default(false)
   graduationStrategy   String?

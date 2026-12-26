@@ -8,7 +8,11 @@ import {
   waitForContainerReady,
   type TrialGraduationStrategy,
 } from "@/lib/meta/publish";
-import { getPublishMedia, hostedMediaUrl } from "@/lib/publish/media-store";
+import {
+  getPublishMedia,
+  hostedMediaUrl,
+  isJpegContentType,
+} from "@/lib/publish/media-store";
 
 export async function resolvePublishMediaUrl(params: {
   workspaceId: string;
@@ -38,6 +42,44 @@ export async function resolvePublishMediaUrl(params: {
   return mediaUrl;
 }
 
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
+
+export async function resolvePublishCoverUrl(params: {
+  workspaceId: string;
+  mediaType: "IMAGE" | "REELS";
+  coverUrl?: string | null;
+  hostedCoverId?: string | null;
+}): Promise<{ coverUrl: string | null; hostedCoverId: string | null }> {
+  const hostedCoverId = params.hostedCoverId?.trim() || null;
+  const coverUrl = params.coverUrl?.trim() || null;
+  if (!hostedCoverId && !coverUrl) {
+    return { coverUrl: null, hostedCoverId: null };
+  }
+  if (params.mediaType !== "REELS") {
+    throw new Error("Cover photos are only used for reels");
+  }
+  if (hostedCoverId) {
+    const hosted = await getPublishMedia(hostedCoverId);
+    if (!hosted || hosted.workspaceId !== params.workspaceId) {
+      throw new Error("Hosted cover photo not found or expired");
+    }
+    if (!isJpegContentType(hosted.contentType)) {
+      throw new Error("Cover photo must be a JPEG");
+    }
+    if (hosted.bytes.length === 0 || hosted.bytes.length > MAX_COVER_BYTES) {
+      throw new Error("Cover photo must be between 1 byte and 8 MB");
+    }
+    return { coverUrl: hostedMediaUrl(hosted.id), hostedCoverId: hosted.id };
+  }
+  return {
+    coverUrl: await resolvePublishMediaUrl({
+      workspaceId: params.workspaceId,
+      mediaUrl: coverUrl,
+    }),
+    hostedCoverId: null,
+  };
+}
+
 export async function publishInstagramMedia(params: {
   account: Pick<InstagramAccount, "instagramId" | "accessToken" | "username">;
   mediaType: "IMAGE" | "REELS";
@@ -45,6 +87,7 @@ export async function publishInstagramMedia(params: {
   caption?: string;
   shareToFeed?: boolean;
   trialGraduationStrategy?: TrialGraduationStrategy;
+  coverUrl?: string;
 }) {
   const accessToken = decryptToken(params.account.accessToken);
   try {
@@ -56,6 +99,7 @@ export async function publishInstagramMedia(params: {
       caption: params.caption,
       shareToFeed: params.shareToFeed,
       trialGraduationStrategy: params.trialGraduationStrategy,
+      coverUrl: params.coverUrl,
     });
 
     const status = await waitForContainerReady(accessToken, containerId);

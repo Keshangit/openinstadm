@@ -37,6 +37,7 @@ export async function createPublishContainer(params: {
   caption?: string;
   shareToFeed?: boolean;
   trialGraduationStrategy?: TrialGraduationStrategy;
+  coverUrl?: string;
 }): Promise<string> {
   const body: Record<string, unknown> = {
     caption: params.caption ?? "",
@@ -46,6 +47,9 @@ export async function createPublishContainer(params: {
   if (params.mediaType === "REELS") {
     body.media_type = "REELS";
     body.video_url = params.mediaUrl;
+    if (params.coverUrl) {
+      body.cover_url = params.coverUrl;
+    }
     if (params.trialGraduationStrategy) {
       body.trial_params = {
         graduation_strategy: params.trialGraduationStrategy,

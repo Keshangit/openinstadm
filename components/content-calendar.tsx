@@ -19,6 +19,7 @@ import {
 interface CalendarPost {
   id: string;
   mediaType: string;
+  coverUrl: string | null;
   caption: string | null;
   trialReel: boolean;
   scheduledDate: string;
@@ -65,6 +66,8 @@ export default function ContentCalendar({
   const [caption, setCaption] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [hostedMediaId, setHostedMediaId] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [hostedCoverId, setHostedCoverId] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<"REELS" | "IMAGE">("REELS");
   const [trialReel, setTrialReel] = useState(false);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
@@ -120,9 +123,10 @@ export default function ContentCalendar({
     timeZone: "UTC",
   });
 
-  async function uploadFile(file: File) {
+  async function uploadFile(file: File, kind: "media" | "cover" = "media") {
     const form = new FormData();
     form.set("file", file);
+    form.set("kind", kind);
     const response = await fetch("/api/calendar/media", {
       method: "POST",
       body: form,
@@ -130,6 +134,12 @@ export default function ContentCalendar({
     const payload = await response.json();
     if (!response.ok || !payload.success) {
       throw new Error(payload.error ?? "Upload failed");
+    }
+    if (kind === "cover") {
+      setHostedCoverId(payload.data.id as string);
+      setCoverUrl("");
+      gooeyToast.success("Cover photo uploaded");
+      return;
     }
     setHostedMediaId(payload.data.id as string);
     setMediaUrl("");
@@ -147,6 +157,9 @@ export default function ContentCalendar({
           mediaType,
           mediaUrl: mediaUrl || undefined,
           hostedMediaId: hostedMediaId || undefined,
+          coverUrl: mediaType === "REELS" ? coverUrl || undefined : undefined,
+          hostedCoverId:
+            mediaType === "REELS" ? hostedCoverId || undefined : undefined,
           caption,
           trialReel,
           date: selectedDate,
@@ -160,6 +173,8 @@ export default function ContentCalendar({
       setCaption("");
       setMediaUrl("");
       setHostedMediaId(null);
+      setCoverUrl("");
+      setHostedCoverId(null);
       await load();
       gooeyToast.success("Scheduled in IST");
     } catch (error) {
@@ -315,6 +330,38 @@ export default function ContentCalendar({
                 {hostedMediaId && (
                   <p className="text-xs text-muted-foreground">Uploaded file ready</p>
                 )}
+                {mediaType === "REELS" && (
+                  <>
+                    <Input
+                      value={coverUrl}
+                      onChange={(event) => {
+                        setCoverUrl(event.target.value);
+                        setHostedCoverId(null);
+                      }}
+                      placeholder="Public HTTPS cover photo URL"
+                    />
+                    <Input
+                      type="file"
+                      accept="image/jpeg"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void uploadFile(file, "cover").catch((error: unknown) => {
+                            gooeyToast.error(
+                              error instanceof Error ? error.message : "Cover upload failed"
+                            );
+                          });
+                        }
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Optional reel cover. Use a JPEG, 8 MB max, 9:16 recommended.
+                    </p>
+                    {hostedCoverId && (
+                      <p className="text-xs text-muted-foreground">Cover photo ready</p>
+                    )}
+                  </>
+                )}
                 <Textarea
                   value={caption}
                   onChange={(event) => setCaption(event.target.value)}
@@ -349,6 +396,7 @@ export default function ContentCalendar({
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
                       @{post.username} · {post.trialReel ? "Trial reel" : post.mediaType}
+                      {post.coverUrl ? " · Cover photo" : ""}
                     </p>
                     {post.caption && (
                       <p className="mt-1 line-clamp-2 text-sm">{post.caption}</p>

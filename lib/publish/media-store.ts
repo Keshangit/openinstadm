@@ -2,12 +2,19 @@ import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
 
 const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
   "image/jpg",
   "video/mp4",
   "video/quicktime",
 ]);
+const COVER_TYPES = new Set(["image/jpeg", "image/jpg"]);
+
+export function isJpegContentType(contentType: string): boolean {
+  const normalized = contentType.split(";")[0]?.trim().toLowerCase();
+  return Boolean(normalized && COVER_TYPES.has(normalized));
+}
 
 export function hostedMediaUrl(id: string): string {
   return `${getBaseUrl().replace(/\/$/, "")}/api/publish-media/${id}`;
@@ -18,13 +25,24 @@ export async function storePublishMedia(params: {
   contentType: string;
   bytes: Uint8Array;
   expiresAt?: Date;
+  purpose?: "media" | "cover";
 }): Promise<{ id: string; url: string; contentType: string }> {
   const contentType = params.contentType.split(";")[0]?.trim().toLowerCase();
-  if (!contentType || !ALLOWED_TYPES.has(contentType)) {
-    throw new Error("Upload a JPEG image or MP4/MOV video");
+  const cover = params.purpose === "cover";
+  if (!contentType || !(cover ? COVER_TYPES : ALLOWED_TYPES).has(contentType)) {
+    throw new Error(
+      cover
+        ? "Upload a JPEG cover photo"
+        : "Upload a JPEG image or MP4/MOV video"
+    );
   }
-  if (params.bytes.length === 0 || params.bytes.length > MAX_BYTES) {
-    throw new Error("Media must be between 1 byte and 50 MB");
+  const maxBytes = cover ? MAX_COVER_BYTES : MAX_BYTES;
+  if (params.bytes.length === 0 || params.bytes.length > maxBytes) {
+    throw new Error(
+      cover
+        ? "Cover photo must be between 1 byte and 8 MB"
+        : "Media must be between 1 byte and 50 MB"
+    );
   }
 
   await prisma.publishMedia.deleteMany({

@@ -20,6 +20,7 @@ import { getPublishingLimit } from "@/lib/meta/publish";
 import {
   finishInstagramPublish,
   publishInstagramMedia,
+  resolvePublishCoverUrl,
   resolvePublishMediaUrl,
 } from "@/lib/publish/instagram";
 import {
@@ -353,6 +354,7 @@ export function registerAnalyticsTools(server: McpServer) {
             "Reconnect Instagram after this update so the token includes content publish.",
             "Enable instagram_business_content_publish on the Meta app.",
             "mediaUrl must be a public HTTPS JPEG or MP4/MOV.",
+            "Reel covers must be a public HTTPS JPEG, 8 MB max. Upload with POST /api/mcp/media and kind=cover.",
             "Trial reels are shown to non-followers first.",
           ],
         });
@@ -367,7 +369,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Publish Instagram post",
       description:
-        "Publish a reel or image to Instagram with a caption. Set trialReel to true to publish a trial reel. Requires confirm=true.",
+        "Publish a reel or image to Instagram with a caption. Reels can include a JPEG cover photo. Set trialReel to true to publish a trial reel. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z
           .boolean()
@@ -381,6 +383,15 @@ export function registerAnalyticsTools(server: McpServer) {
           .string()
           .optional()
           .describe("Id returned by POST /api/mcp/media"),
+        coverUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe("Public HTTPS JPEG URL used as the reel cover"),
+        hostedCoverId: z
+          .string()
+          .optional()
+          .describe("Id returned by POST /api/mcp/media with kind=cover"),
         caption: z.string().max(2200).optional(),
         mediaType: z.enum(["REELS", "IMAGE"]).optional(),
         trialReel: z.boolean().optional(),
@@ -410,11 +421,18 @@ export function registerAnalyticsTools(server: McpServer) {
           mediaUrl: input.mediaUrl,
           hostedMediaId: input.hostedMediaId,
         });
+        const cover = await resolvePublishCoverUrl({
+          workspaceId,
+          mediaType,
+          coverUrl: input.coverUrl,
+          hostedCoverId: input.hostedCoverId,
+        });
         const result = await publishInstagramMedia({
           account,
           mediaType,
           mediaUrl,
           caption: input.caption,
+          coverUrl: cover.coverUrl ?? undefined,
           shareToFeed: input.shareToFeed,
           trialGraduationStrategy: input.trialReel
             ? input.graduationStrategy ?? "MANUAL"
@@ -588,6 +606,7 @@ export function registerAnalyticsTools(server: McpServer) {
             status: post.status,
             mediaType: post.mediaType,
             caption: post.caption,
+            coverUrl: post.coverUrl,
             trialReel: post.trialReel,
             scheduledAtIst: formatIst(post.scheduledAt),
             ...utcToIstParts(post.scheduledAt),
@@ -606,13 +625,15 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Schedule Instagram post",
       description:
-        "Schedule a reel or image for a future IST date and time. Requires confirm=true.",
+        "Schedule a reel or image for a future IST date and time. Reels can include a JPEG cover photo. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z.boolean(),
         date: z.string().describe("IST date as YYYY-MM-DD"),
         time: z.string().describe("IST time as HH:MM"),
         mediaUrl: z.string().url().optional(),
         hostedMediaId: z.string().optional(),
+        coverUrl: z.string().url().optional(),
+        hostedCoverId: z.string().optional(),
         caption: z.string().optional(),
         mediaType: z.enum(["REELS", "IMAGE"]).optional(),
         trialReel: z.boolean().optional(),
@@ -633,6 +654,8 @@ export function registerAnalyticsTools(server: McpServer) {
           mediaType: input.mediaType,
           mediaUrl: input.mediaUrl,
           hostedMediaId: input.hostedMediaId,
+          coverUrl: input.coverUrl,
+          hostedCoverId: input.hostedCoverId,
           caption: input.caption,
           trialReel: input.trialReel,
           graduationStrategy: input.graduationStrategy,

@@ -21,6 +21,7 @@ export async function POST(request: Request) {
   if (!(file instanceof File)) {
     return Response.json({ error: "file is required" }, { status: 400 });
   }
+  const purpose = form.get("kind") === "cover" ? "cover" : "media";
 
   try {
     const workspaceId = await resolveMcpWorkspaceId();
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       workspaceId,
       contentType: file.type || "application/octet-stream",
       bytes: new Uint8Array(await file.arrayBuffer()),
+      purpose,
     });
     return Response.json({ success: true, data: stored });
   } catch (err) {
