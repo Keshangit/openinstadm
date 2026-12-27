@@ -46,7 +46,7 @@ import { matchKeywords } from "@/lib/utils/keyword-matcher";
 const LOOKBACK_HOURS = 24 * 7;
 
 export const HIDDEN_COMMENTS_ERROR =
-  "Instagram hid this post's comments. Switch the Meta app from Development to Live, then check comments again.";
+  "Instagram is not returning comment text for this post. Your own account is enough, but Meta still has to publish the developer app before comment reads and webhooks work. Test from a second Instagram account, not the connected account.";
 const MAX_NEW_PER_SWEEP = 15;
 // For "any post" campaigns, how many recent posts to scan.
 const RECENT_MEDIA_LIMIT = 10;
