@@ -93,6 +93,7 @@ export default function CampaignDetail({ campaign }: CampaignDetailProps) {
   // instantly while the PATCH is in flight; router.refresh() then re-renders
   // the server component with the authoritative value.
   const [toggledActive, setToggledActive] = useState<boolean | null>(null);
+  const [checkingComments, setCheckingComments] = useState(false);
 
   const isActive = toggledActive ?? campaign.isActive;
 
@@ -148,6 +149,38 @@ export default function CampaignDetail({ campaign }: CampaignDetailProps) {
       await toggleMutation.mutateAsync();
     } catch {
       // keep current state
+    }
+  }
+
+  async function checkComments() {
+    setCheckingComments(true);
+    try {
+      const response = await fetch("/api/automations/trigger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campaignId: campaign.id }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error ?? "Could not check comments");
+      }
+      const stats = payload.data.campaigns?.[0];
+      if (stats?.errors?.length) {
+        gooeyToast.error(stats.errors[0]);
+      } else if ((stats?.enqueued ?? 0) > 0) {
+        gooeyToast.success(
+          `Queued ${stats.enqueued} matching comment${stats.enqueued === 1 ? "" : "s"}`
+        );
+      } else {
+        gooeyToast.success("No new matching comments found");
+      }
+      router.refresh();
+    } catch (error) {
+      gooeyToast.error(
+        error instanceof Error ? error.message : "Could not check comments"
+      );
+    } finally {
+      setCheckingComments(false);
     }
   }
 
@@ -330,6 +363,18 @@ export default function CampaignDetail({ campaign }: CampaignDetailProps) {
                   <ArrowSquareOut weight="bold" className="size-4" />
                   <span className="hidden sm:inline">View post</span>
                 </a>
+              )}
+              {canManage && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void checkComments()}
+                  disabled={checkingComments || !isActive}
+                >
+                  <ChatCircle weight="bold" className="size-4" />
+                  {checkingComments ? "Checking…" : "Check comments"}
+                </Button>
               )}
               {canManage && (
                 <Link

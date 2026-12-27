@@ -15,6 +15,7 @@ import { getFollowerHistory } from "@/lib/reports/follower-history";
 import { resolveMcpWorkspaceId } from "@/lib/mcp/auth";
 import { createCampaignForWorkspace } from "@/lib/campaigns/create";
 import { getCampaignList } from "@/lib/server/automations";
+import { triggerWorkspaceComments } from "@/lib/polling/comment-reconciler";
 import { decryptToken } from "@/lib/meta/oauth";
 import { getPublishingLimit } from "@/lib/meta/publish";
 import {
@@ -693,6 +694,35 @@ export function registerAnalyticsTools(server: McpServer) {
         const workspaceId = await resolveMcpWorkspaceId();
         await cancelScheduledPost(workspaceId, id);
         return textResult({ id, status: "CANCELLED" });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "trigger_comment_campaigns",
+    {
+      title: "Check campaign comments",
+      description:
+        "Manually read recent comments for active campaigns and queue matching comment-to-DM replies. Optionally pass campaignId. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        campaignId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async ({ confirm, campaignId }) => {
+      try {
+        if (!confirm) {
+          return errorResult("Set confirm=true to check campaign comments");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const result = await triggerWorkspaceComments({
+          workspaceId,
+          campaignId,
+        });
+        return textResult(result);
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : "Failed");
       }

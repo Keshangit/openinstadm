@@ -28,21 +28,25 @@
 import { prisma } from "@/lib/db/client";
 import { getDMQueue } from "@/lib/queue/client";
 import {
+  getMediaDetails,
   getRecentMediaComments,
   getUserMedia,
   MetaApiError,
+  subscribeInstagramAccountToWebhooks,
   type InstagramComment,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
-// Only consider comments from the last day — older ones are outside
-// Instagram's private-reply window anyway, so a DM to them would just fail.
-// A short window also keeps each hourly sweep cheap on Neon.
+// Instagram private replies can be sent for 7 days after a comment. A shorter
+// window would skip comments the webhook missed on posts that are still eligible.
 // Hard cap on how many new comments a single campaign can enqueue per sweep, so
 // a viral post drains gradually instead of bursting into the comment API
 // (which Instagram rate-limits aggressively, error 368).
-const LOOKBACK_HOURS = 24;
+const LOOKBACK_HOURS = 24 * 7;
+
+export const HIDDEN_COMMENTS_ERROR =
+  "Instagram hid this post's comments. Switch the Meta app from Development to Live, then check comments again.";
 const MAX_NEW_PER_SWEEP = 15;
 // For "any post" campaigns, how many recent posts to scan.
 const RECENT_MEDIA_LIMIT = 10;
@@ -62,29 +66,31 @@ function errMessage(error: unknown): string {
   return "Unknown error";
 }
 
+const campaignSweepSelect = {
+  id: true,
+  name: true,
+  postId: true,
+  matchAnyPost: true,
+  matchAnyWord: true,
+  keywords: true,
+  wholeWordMatch: true,
+  publicReplyEnabled: true,
+  workspaceId: true,
+  instagramAccount: {
+    select: {
+      id: true,
+      instagramId: true,
+      username: true,
+      accessToken: true,
+    },
+  },
+} as const;
+
 /** One reconciliation pass across every active campaign. */
 export async function reconcileComments(): Promise<void> {
   const automations = await prisma.automation.findMany({
     where: { isActive: true },
-    select: {
-      id: true,
-      name: true,
-      postId: true,
-      matchAnyPost: true,
-      matchAnyWord: true,
-      keywords: true,
-      wholeWordMatch: true,
-      publicReplyEnabled: true,
-      workspaceId: true,
-      instagramAccount: {
-        select: {
-          id: true,
-          instagramId: true,
-          username: true,
-          accessToken: true,
-        },
-      },
-    },
+    select: campaignSweepSelect,
   });
 
   const sinceMs = Date.now() - LOOKBACK_HOURS * 60 * 60 * 1000;
@@ -103,6 +109,76 @@ export async function reconcileComments(): Promise<void> {
     );
     await recordSweep(automation.workspaceId, stat);
   }
+}
+
+export async function triggerWorkspaceComments(params: {
+  workspaceId: string;
+  campaignId?: string | null;
+}): Promise<{
+  webhookResubscribed: number;
+  campaigns: SweepStat[];
+}> {
+  const accounts = await prisma.instagramAccount.findMany({
+    where: { workspaceId: params.workspaceId },
+    select: { id: true, instagramId: true, accessToken: true },
+  });
+
+  let webhookResubscribed = 0;
+  for (const account of accounts) {
+    try {
+      const token = decryptToken(account.accessToken);
+      const result = await subscribeInstagramAccountToWebhooks(
+        account.instagramId,
+        token
+      );
+      if (result.success) {
+        webhookResubscribed += 1;
+        await prisma.instagramAccount.update({
+          where: { id: account.id },
+          data: { webhookSubscribed: true },
+        });
+      }
+    } catch (error) {
+      console.warn(
+        "[Comments] Webhook resubscribe failed:",
+        error instanceof Error ? error.message : "Unknown error"
+      );
+    }
+  }
+
+  const automations = await prisma.automation.findMany({
+    where: {
+      workspaceId: params.workspaceId,
+      isActive: true,
+      ...(params.campaignId ? { id: params.campaignId } : {}),
+    },
+    select: campaignSweepSelect,
+  });
+
+  if (params.campaignId && automations.length === 0) {
+    throw new Error("Active campaign not found");
+  }
+
+  const sinceMs = Date.now() - LOOKBACK_HOURS * 60 * 60 * 1000;
+  const tokenCache = new Map<string, string | null>();
+  const campaigns: SweepStat[] = [];
+
+  for (const automation of automations) {
+    const stat = await sweepCampaign(automation, sinceMs, tokenCache).catch(
+      (error): SweepStat => ({
+        campaign: automation.name,
+        keywords: automation.keywords.join(","),
+        matched: 0,
+        alreadyReplied: 0,
+        enqueued: 0,
+        errors: [errMessage(error)],
+      })
+    );
+    await recordSweep(automation.workspaceId, stat, true);
+    campaigns.push(stat);
+  }
+
+  return { webhookResubscribed, campaigns };
 }
 
 async function sweepCampaign(
@@ -177,6 +253,17 @@ async function sweepCampaign(
     } catch (error) {
       stat.errors.push(`Comments ${mediaId}: ${errMessage(error)}`);
       continue;
+    }
+
+    if (comments.length === 0) {
+      try {
+        const details = await getMediaDetails(accessToken, mediaId);
+        if ((details.comments_count ?? 0) > 0) {
+          stat.errors.push(HIDDEN_COMMENTS_ERROR);
+        }
+      } catch (error) {
+        stat.errors.push(`Comment count ${mediaId}: ${errMessage(error)}`);
+      }
     }
 
     // Keep only comments that (a) aren't the account's own, (b) match the
@@ -293,10 +380,11 @@ export async function adMediaFor(postId: string): Promise<string[]> {
 
 async function recordSweep(
   workspaceId: string,
-  stat: SweepStat
+  stat: SweepStat,
+  force = false
 ): Promise<void> {
   // Only log when something happened or something went wrong.
-  if (stat.enqueued === 0 && stat.errors.length === 0) return;
+  if (!force && stat.enqueued === 0 && stat.errors.length === 0) return;
 
   await prisma.operationalEvent
     .create({

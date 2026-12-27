@@ -107,6 +107,7 @@ export default function CampaignsList({
 }: CampaignsListProps) {
   const router = useRouter();
   const canManage = canManageCampaigns(useWorkspaceContext());
+  const [checkingComments, setCheckingComments] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   // Optimistic mutation state, applied as an overlay on top of server data so
   // an in-flight navigation can never revert a toggle/delete.
@@ -460,6 +461,58 @@ export default function CampaignsList({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {canManage && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={checkingComments}
+                  onClick={() => {
+                    setCheckingComments(true);
+                    void fetch("/api/automations/trigger", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({}),
+                    })
+                      .then(async (response) => {
+                        const payload = await response.json();
+                        if (!response.ok || !payload.success) {
+                          throw new Error(payload.error ?? "Could not check comments");
+                        }
+                        const campaigns = payload.data.campaigns ?? [];
+                        const queued = campaigns.reduce(
+                          (sum: number, item: { enqueued?: number }) =>
+                            sum + (item.enqueued ?? 0),
+                          0
+                        );
+                        const firstError = campaigns
+                          .flatMap((item: { errors?: string[] }) => item.errors ?? [])
+                          .find(Boolean);
+                        if (firstError) {
+                          gooeyToast.error(firstError);
+                        } else if (queued > 0) {
+                          gooeyToast.success(
+                            `Queued ${queued} matching comment${queued === 1 ? "" : "s"}`
+                          );
+                        } else {
+                          gooeyToast.success("No new matching comments found");
+                        }
+                        router.refresh();
+                      })
+                      .catch((error: unknown) => {
+                        gooeyToast.error(
+                          error instanceof Error
+                            ? error.message
+                            : "Could not check comments"
+                        );
+                      })
+                      .finally(() => setCheckingComments(false));
+                  }}
+                >
+                  <ChatCircle weight="bold" className="size-4" />
+                  {checkingComments ? "Checking…" : "Check comments"}
+                </Button>
+              )}
               {canManage && (
                 <Link
                   href="/campaigns/import"
