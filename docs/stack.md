@@ -121,6 +121,8 @@ The required and optional names currently used by the application are:
 | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | Instagram Login OAuth credentials |
 | `FACEBOOK_APP_SECRET` | Meta webhook signature verification |
 | `WEBHOOK_VERIFY_TOKEN` | Meta webhook subscription verification |
+| `APIFY_TOKEN` | Apify API token for reel transcript extraction |
+| `BRIGHTDATA_API_TOKEN` | Optional Bright Data token if the transcript Actor discovery provider is inactive |
 | `ENABLE_HUMAN_AGENT_TAG` | Enables the optional human-agent tag behavior |
 
 Values belong in `.env` or the deployment host's secret settings, never in the

@@ -77,6 +77,7 @@ model Workspace {
   apiSnapshots      ApiSnapshot[]
   publishMedia      PublishMedia[]
   scheduledPosts    ScheduledPost[]
+  reelTranscripts   ReelTranscript[]
 
   @@index([ownerId])
 }
@@ -212,6 +213,7 @@ model InstagramAccount {
   mediaInsightSnapshots MediaInsightSnapshot[]
   apiSnapshots      ApiSnapshot[]
   scheduledPosts    ScheduledPost[]
+  reelTranscripts   ReelTranscript[]
 
   @@index([workspaceId])
 }
@@ -285,6 +287,34 @@ model MediaInsightSnapshot {
 
   @@unique([instagramAccountId, mediaId, date])
   @@index([instagramAccountId, mediaId, date])
+}
+
+/// Whisper transcript for one Instagram reel, extracted through Apify.
+model ReelTranscript {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  mediaId            String
+  permalink          String?
+  shortcode          String?
+  transcript         String?
+  language           String?
+  srt                String?
+  wordCount          Int?
+  hasTranscript      Boolean  @default(false)
+  truncated          Boolean  @default(false)
+  segments           Json?
+  errorCode          String?
+  errorMessage       String?
+  actorRunId         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, mediaId])
+  @@index([workspaceId, updatedAt])
 }
 
 model Automation {

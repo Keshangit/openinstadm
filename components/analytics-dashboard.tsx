@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ChartLineUp,
+  Copy,
   Fire,
   ImageSquare,
   MagnifyingGlass,
   TrendDown,
   Trophy,
 } from "@phosphor-icons/react";
+import { gooeyToast } from "goey-toast";
 import AnalyticsTrendChart from "@/components/analytics-trend-chart";
 import {
   AnalyticsEngagementChart,
@@ -17,6 +19,7 @@ import {
 } from "@/components/analytics-views-chart";
 import StatCard from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -273,6 +276,18 @@ export default function AnalyticsDashboard({
   );
 }
 
+interface ReelTranscriptView {
+  mediaId: string;
+  permalink: string | null;
+  transcript: string | null;
+  language: string | null;
+  srt: string | null;
+  wordCount: number | null;
+  hasTranscript: boolean;
+  truncated: boolean;
+  errorMessage: string | null;
+}
+
 interface MediaInsightDetail {
   skipRate: number | null;
   hookHoldRate: number | null;
@@ -335,6 +350,9 @@ function PostDetailSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const [detail, setDetail] = useState<MediaInsightDetail | null>(null);
+  const [transcript, setTranscript] = useState<ReelTranscriptView | null>(null);
+  const [transcriptError, setTranscriptError] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
   const loading = open && Boolean(post) && detail === null;
   const durationSeconds = useVideoDuration(detail?.mediaUrl ?? null);
 
@@ -374,6 +392,65 @@ function PostDetailSheet({
       })
     return () => controller.abort();
   }, [open, post, accountId]);
+
+  useEffect(() => {
+    if (!open || !post) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      mediaId: post.id,
+      instagramAccountId: accountId,
+    });
+    fetch(`/api/instagram/transcripts?${params}`, { signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.error ?? "Could not load transcript");
+        }
+        setTranscript((payload.data as ReelTranscriptView | null) ?? null);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setTranscriptError(
+          error instanceof Error ? error.message : "Could not load transcript"
+        );
+      });
+    return () => controller.abort();
+  }, [open, post, accountId]);
+
+  async function extractTranscript(refresh = false) {
+    if (!post) return;
+    setExtracting(true);
+    setTranscriptError(null);
+    try {
+      const response = await fetch("/api/instagram/transcripts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaId: post.id,
+          instagramAccountId: accountId,
+          permalink: post.permalink,
+          refresh,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error ?? "Could not extract transcript");
+      }
+      setTranscript(payload.data as ReelTranscriptView);
+      gooeyToast.success(
+        payload.data?.hasTranscript
+          ? "Transcript ready"
+          : payload.data?.errorMessage || "No speech found in this reel"
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Could not extract transcript";
+      setTranscriptError(message);
+      gooeyToast.error(message);
+    } finally {
+      setExtracting(false);
+    }
+  }
 
   if (!post) return null;
 
@@ -536,6 +613,61 @@ function PostDetailSheet({
               starts when analytics began recording.
             </p>
           </div>
+
+          {isReel && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">Transcript</p>
+                <div className="flex items-center gap-2">
+                  {transcript?.transcript && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(transcript.transcript ?? "");
+                        gooeyToast.success("Transcript copied");
+                      }}
+                    >
+                      <Copy />
+                      Copy
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={extracting}
+                    onClick={() => extractTranscript(Boolean(transcript?.hasTranscript))}
+                  >
+                    {extracting
+                      ? "Extracting…"
+                      : transcript?.hasTranscript
+                        ? "Refresh transcript"
+                        : "Extract transcript"}
+                  </Button>
+                </div>
+              </div>
+              {transcript?.hasTranscript && transcript.transcript ? (
+                <div className="space-y-2">
+                  <p className="whitespace-pre-wrap rounded-lg border border-border px-3 py-2 text-sm leading-6">
+                    {transcript.transcript}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {transcript.language ? `${transcript.language.toUpperCase()} · ` : ""}
+                    {transcript.wordCount ?? 0} words
+                    {transcript.truncated ? " · truncated" : ""}
+                    . Each spoken reel costs $0.02 on Apify.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {transcriptError ||
+                    transcript?.errorMessage ||
+                    "Extract the spoken words from this reel with Whisper. Silent reels are free; a reel with speech costs $0.02."}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             {metrics.map((metric) => (

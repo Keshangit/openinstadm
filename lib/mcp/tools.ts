@@ -30,6 +30,10 @@ import {
   listScheduledPosts,
 } from "@/lib/calendar/schedule";
 import { formatIst, utcToIstParts } from "@/lib/calendar/ist";
+import {
+  extractReelTranscript,
+  getStoredReelTranscript,
+} from "@/lib/transcripts/extract";
 
 function textResult(data: unknown) {
   return {
@@ -277,6 +281,71 @@ export function registerAnalyticsTools(server: McpServer) {
           engagementOverTime: detail.engagementHistory,
           insightsError: detail.insightsError,
         });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_reel_transcript",
+    {
+      title: "Get reel transcript",
+      description:
+        "Return a stored Whisper transcript for one reel, if it has already been extracted.",
+      inputSchema: z.object({
+        mediaId: z.string().describe("Instagram media id from list_posts"),
+        instagramAccountId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ mediaId, instagramAccountId }) => {
+      try {
+        const { account } = await loadAccountAnalytics(instagramAccountId, "all");
+        const data = await getStoredReelTranscript({
+          instagramAccountId: account.id,
+          mediaId,
+        });
+        return textResult(data ?? { mediaId, hasTranscript: false });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "extract_reel_transcript",
+    {
+      title: "Extract reel transcript",
+      description:
+        "Run the Apify Instagram transcript Actor on one reel and store the Whisper transcript. A reel with speech costs $0.02. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        mediaId: z.string().describe("Instagram media id from list_posts"),
+        instagramAccountId: z.string().optional(),
+        refresh: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async ({ confirm, mediaId, instagramAccountId, refresh }) => {
+      try {
+        if (!confirm) {
+          return errorResult("Set confirm=true to extract a reel transcript");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const { account, analytics } = await loadAccountAnalytics(
+          instagramAccountId,
+          "all"
+        );
+        const post = analytics.posts.find((item) => item.id === mediaId);
+        const data = await extractReelTranscript({
+          workspaceId,
+          account,
+          mediaId,
+          permalink: post?.permalink,
+          refresh,
+        });
+        return textResult(data);
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : "Failed");
       }
