@@ -1,26 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
   parseTranscriptActorItem,
-  TRANSCRIPT_PROVIDER_INACTIVE,
+  segmentsToSrt,
 } from "../lib/apify/transcript-actor";
 
 describe("parseTranscriptActorItem", () => {
-  it("returns a spoken-reel transcript row", () => {
+  it("maps the apple_yang transcript fields", () => {
     const item = parseTranscriptActorItem({
-      has_transcript: true,
-      transcript: "Greatness is not a moment.",
-      transcript_language: "en",
-      wordCount: 5,
+      url: "https://www.instagram.com/reel/DhJ8z7rt387/",
+      code: "DhJ8z7rt387",
+      text: "Excuse me, miss.",
+      segments: [{ start: 0.3, end: 1.16, text: "Excuse me, miss." }],
+      errMsg: "",
     });
-    expect(item.transcript).toContain("Greatness");
+    expect(item.hasTranscript).toBe(true);
+    expect(item.shortcode).toBe("DhJ8z7rt387");
+    expect(item.transcript).toContain("Excuse me");
+    expect(item.wordCount).toBe(3);
+    expect(item.srt).toContain("00:00:00,300 --> 00:00:01,160");
   });
 
-  it("explains an inactive discovery provider", () => {
+  it("surfaces an Actor error message", () => {
     expect(() =>
       parseTranscriptActorItem({
-        errorCode: "PROVIDER_INACTIVE",
-        _dataQuality: "diagnostic",
+        errMsg: "Video is unavailable",
+        text: "",
       })
-    ).toThrow(TRANSCRIPT_PROVIDER_INACTIVE);
+    ).toThrow("Video is unavailable");
+  });
+});
+
+describe("segmentsToSrt", () => {
+  it("returns null when there are no segments", () => {
+    expect(segmentsToSrt([])).toBeNull();
   });
 });

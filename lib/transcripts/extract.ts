@@ -7,9 +7,7 @@ import { prisma } from "@/lib/db/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { getMetaGraphApiVersion } from "@/lib/env";
 import {
-  parseTranscriptActorItem,
   runInstagramTranscriptActor,
-  type TranscriptActorItem,
   type TranscriptSegment,
 } from "@/lib/apify/transcript-actor";
 
@@ -18,6 +16,7 @@ export interface ReelTranscriptView {
   permalink: string | null;
   shortcode: string | null;
   transcript: string | null;
+  script: string | null;
   language: string | null;
   srt: string | null;
   wordCount: number | null;
@@ -51,6 +50,7 @@ export function toTranscriptView(row: ReelTranscript): ReelTranscriptView {
     permalink: row.permalink,
     shortcode: row.shortcode,
     transcript: row.transcript,
+    script: row.script ?? row.transcript,
     language: row.language,
     srt: row.srt,
     wordCount: row.wordCount,
@@ -76,6 +76,46 @@ export async function getStoredReelTranscript(params: {
     },
   });
   return row ? toTranscriptView(row) : null;
+}
+
+export async function listStoredReelTranscripts(
+  instagramAccountId: string
+): Promise<ReelTranscriptView[]> {
+  const rows = await prisma.reelTranscript.findMany({
+    where: { instagramAccountId },
+    orderBy: { updatedAt: "desc" },
+  });
+  return rows.map(toTranscriptView);
+}
+
+export async function saveReelScript(params: {
+  workspaceId: string;
+  instagramAccountId: string;
+  mediaId: string;
+  permalink?: string | null;
+  script: string;
+}): Promise<ReelTranscriptView> {
+  const script = params.script.trim();
+  const row = await prisma.reelTranscript.upsert({
+    where: {
+      instagramAccountId_mediaId: {
+        instagramAccountId: params.instagramAccountId,
+        mediaId: params.mediaId,
+      },
+    },
+    create: {
+      workspaceId: params.workspaceId,
+      instagramAccountId: params.instagramAccountId,
+      mediaId: params.mediaId,
+      permalink: params.permalink ?? null,
+      script: script || null,
+    },
+    update: {
+      permalink: params.permalink ?? undefined,
+      script: script || null,
+    },
+  });
+  return toTranscriptView(row);
 }
 
 async function resolvePermalink(params: {
@@ -104,17 +144,6 @@ async function resolvePermalink(params: {
   return body.permalink;
 }
 
-function itemErrorMessage(item: TranscriptActorItem): string | null {
-  if (item.has_transcript) return null;
-  if (item.errorCode === "NO_SPEECH") {
-    return "This reel has no detectable speech, so there is no transcript.";
-  }
-  if (item.errorCode === "MEDIA_DOWNLOAD_FAILED") {
-    return "The transcript Actor could not download this reel.";
-  }
-  return item.errorMessage || item.message || item.statusMessage || null;
-}
-
 export async function extractReelTranscript(params: {
   workspaceId: string;
   account: Pick<InstagramAccount, "id" | "accessToken">;
@@ -135,10 +164,26 @@ export async function extractReelTranscript(params: {
     mediaId: params.mediaId,
     permalink: params.permalink,
   });
-  const { runId, item } = await runInstagramTranscriptActor({ reelUrl: permalink });
-  const parsed = parseTranscriptActorItem(item);
-  const hasTranscript = Boolean(parsed.has_transcript && parsed.transcript);
-  const errorMessage = itemErrorMessage(parsed);
+  const { runId, item: parsed } = await runInstagramTranscriptActor({
+    reelUrl: permalink,
+  });
+  const hasTranscript = parsed.hasTranscript;
+  const errorMessage = parsed.errorMessage;
+  const existing = await prisma.reelTranscript.findUnique({
+    where: {
+      instagramAccountId_mediaId: {
+        instagramAccountId: params.account.id,
+        mediaId: params.mediaId,
+      },
+    },
+    select: { script: true, transcript: true },
+  });
+  const keepEditedScript = Boolean(
+    existing?.script && existing.script !== existing.transcript
+  );
+  const script = keepEditedScript
+    ? existing?.script ?? null
+    : parsed.transcript ?? existing?.script ?? null;
 
   const row = await prisma.reelTranscript.upsert({
     where: {
@@ -154,13 +199,14 @@ export async function extractReelTranscript(params: {
       permalink,
       shortcode: parsed.shortcode ?? null,
       transcript: parsed.transcript ?? null,
-      language: parsed.transcript_language ?? null,
+      script,
+      language: null,
       srt: parsed.srt ?? null,
       wordCount: parsed.wordCount ?? null,
       hasTranscript,
-      truncated: Boolean(parsed.truncated),
+      truncated: false,
       segments: (parsed.segments ?? []) as unknown as Prisma.InputJsonValue,
-      errorCode: parsed.errorCode ?? null,
+      errorCode: null,
       errorMessage,
       actorRunId: runId,
     },
@@ -168,13 +214,14 @@ export async function extractReelTranscript(params: {
       permalink,
       shortcode: parsed.shortcode ?? null,
       transcript: parsed.transcript ?? null,
-      language: parsed.transcript_language ?? null,
+      script,
+      language: null,
       srt: parsed.srt ?? null,
       wordCount: parsed.wordCount ?? null,
       hasTranscript,
-      truncated: Boolean(parsed.truncated),
+      truncated: false,
       segments: (parsed.segments ?? []) as unknown as Prisma.InputJsonValue,
-      errorCode: parsed.errorCode ?? null,
+      errorCode: null,
       errorMessage,
       actorRunId: runId,
     },

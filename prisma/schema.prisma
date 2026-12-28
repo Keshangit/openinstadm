@@ -210,6 +210,7 @@ model InstagramAccount {
   dmLogs            DmLog[]
   linkClicks        LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  accountViewSnapshots AccountViewSnapshot[]
   mediaInsightSnapshots MediaInsightSnapshot[]
   apiSnapshots      ApiSnapshot[]
   scheduledPosts    ScheduledPost[]
@@ -261,6 +262,23 @@ model FollowerSnapshot {
   @@index([instagramAccountId, date])
 }
 
+/// Daily account-level views. Instagram Login exposes `views` as a day total,
+/// so history beyond the current refresh window exists only because we store it.
+model AccountViewSnapshot {
+  id                 String   @id @default(cuid())
+  instagramAccountId String
+  /// Midnight UTC of the day this count belongs to.
+  date               DateTime @db.Date
+  views              Int
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, date])
+  @@index([instagramAccountId, date])
+}
+
 /// Daily lifetime insight totals for one Instagram media object.
 /// Instagram only returns the current lifetime count, so a views-over-time
 /// chart exists only because we record these rows ourselves.
@@ -298,6 +316,8 @@ model ReelTranscript {
   permalink          String?
   shortcode          String?
   transcript         String?
+  /// Editable planning copy. Starts as the extracted transcript and can be rewritten.
+  script             String?
   language           String?
   srt                String?
   wordCount          Int?

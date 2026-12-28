@@ -10,7 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { TrendPoint } from "@/lib/analytics/post-performance";
+import type { DailyViewPoint } from "@/lib/analytics/account-views";
 
 function formatCompact(n: number): string {
   if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -23,31 +23,30 @@ function ChartTooltip({
   payload,
 }: {
   active?: boolean;
-  payload?: Array<{ payload: TrendPoint }>;
+  payload?: Array<{ payload: DailyViewPoint }>;
 }) {
   if (!active || !payload?.length) return null;
   const point = payload[0].payload;
   return (
     <div className="rounded border border-border bg-muted px-3 py-2 text-xs shadow-lg">
-      <p className="font-semibold text-foreground">Week of {point.label}</p>
+      <p className="font-semibold text-foreground">{point.label}</p>
       <p className="mt-0.5 text-muted-foreground">
-        {point.views.toLocaleString()} views · {point.posts} post
-        {point.posts === 1 ? "" : "s"}
+        {point.views.toLocaleString()} views that day
       </p>
     </div>
   );
 }
 
-export default function AnalyticsTrendChart({ data }: { data: TrendPoint[] }) {
+export default function AnalyticsTrendChart({ data }: { data: DailyViewPoint[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Lifetime views by publish week</CardTitle>
+        <CardTitle>Views each day</CardTitle>
       </CardHeader>
       <CardContent className="h-64">
         {data.length === 0 ? (
           <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            No posts in this range
+            Daily views will appear after Instagram returns account insights
           </p>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
@@ -63,6 +62,7 @@ export default function AnalyticsTrendChart({ data }: { data: TrendPoint[] }) {
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
+                minTickGap={24}
                 tick={{ fill: "var(--color-muted-foreground)", fontSize: 12 }}
               />
               <YAxis

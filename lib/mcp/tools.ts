@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { loadMediaInsightDetail } from "@/lib/analytics/load-media-insights";
+import { loadAccountDailyViews } from "@/lib/analytics/account-views";
 import {
   buildPostAnalytics,
   mediaTypeLabel,
@@ -103,7 +104,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Get analytics overview",
       description:
-        "Account-level Instagram analytics: followers, totals, average score, format breakdown, and weekly views trend.",
+        "Account-level Instagram analytics: followers, totals, average score, format breakdown, and views received each day.",
       inputSchema: z.object({
         instagramAccountId: z
           .string()
@@ -118,10 +119,14 @@ export function registerAnalyticsTools(server: McpServer) {
     },
     async ({ instagramAccountId, count }) => {
       try {
-        const { overview, analytics } = await loadAccountAnalytics(
+        const { account, overview, analytics } = await loadAccountAnalytics(
           instagramAccountId,
           count
         );
+        const dailyViews = await loadAccountDailyViews({
+          account,
+          posts: overview.data.posts,
+        });
         return textResult({
           account: overview.data.account,
           followers: overview.data.followers,
@@ -143,7 +148,7 @@ export function registerAnalyticsTools(server: McpServer) {
               }
             : null,
           formats: analytics.formats,
-          trend: analytics.trend,
+          dailyViews,
         });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : "Failed");
@@ -292,7 +297,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Get reel transcript",
       description:
-        "Return a stored Whisper transcript for one reel, if it has already been extracted.",
+        "Return a stored transcript and saved planning script for one reel, if either exists.",
       inputSchema: z.object({
         mediaId: z.string().describe("Instagram media id from list_posts"),
         instagramAccountId: z.string().optional(),
@@ -318,7 +323,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Extract reel transcript",
       description:
-        "Run the Apify Instagram transcript Actor on one reel and store the Whisper transcript. A reel with speech costs $0.02. Requires confirm=true.",
+        "Run the Apify Instagram transcript Actor on one reel and store the transcript. A typical reel costs about $0.006 to $0.02. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z.boolean(),
         mediaId: z.string().describe("Instagram media id from list_posts"),

@@ -1,8 +1,6 @@
-const ACTOR_ID = "viralanalyzer~instagram-transcript-scraper";
+const ACTOR_ID = "apple_yang~instagram-transcripts-scraper";
 const APIFY_API = "https://api.apify.com/v2";
-
-export const TRANSCRIPT_PROVIDER_INACTIVE =
-  "The Instagram transcript Actor cannot discover reels right now because its Bright Data provider is inactive. Add a Bright Data API token as BRIGHTDATA_API_TOKEN, or wait until the Actor owner restores discovery. Nothing was charged.";
+const MAX_CHARGE_USD = "0.05";
 
 export interface TranscriptSegment {
   start: number;
@@ -12,28 +10,29 @@ export interface TranscriptSegment {
 
 export interface TranscriptActorItem {
   url?: string;
+  code?: string;
   shortcode?: string;
-  owner_username?: string;
-  caption?: string;
-  video_duration?: number;
-  has_transcript?: boolean;
-  transcript_language?: string | null;
+  text?: string | null;
   transcript?: string | null;
-  wordCount?: number | null;
-  transcribed_seconds?: number | null;
-  truncated?: boolean;
   segments?: TranscriptSegment[];
-  srt?: string | null;
-  errorCode?: string | null;
+  errMsg?: string | null;
   errorMessage?: string | null;
-  message?: string | null;
-  statusMessage?: string | null;
-  _dataQuality?: string | null;
 }
 
 export interface TranscriptActorResult {
   runId: string;
-  item: TranscriptActorItem;
+  item: NormalizedTranscriptItem;
+}
+
+export interface NormalizedTranscriptItem {
+  url: string | null;
+  shortcode: string | null;
+  transcript: string | null;
+  wordCount: number | null;
+  hasTranscript: boolean;
+  segments: TranscriptSegment[];
+  srt: string | null;
+  errorMessage: string | null;
 }
 
 export function getApifyToken(): string | null {
@@ -41,32 +40,69 @@ export function getApifyToken(): string | null {
   return value ? value : null;
 }
 
-export function getBrightDataToken(): string | null {
-  const value = process.env.BRIGHTDATA_API_TOKEN?.trim();
-  return value ? value : null;
+function asSegments(value: unknown): TranscriptSegment[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const row = entry as { start?: unknown; end?: unknown; text?: unknown };
+    if (typeof row.text !== "string") return [];
+    return [
+      {
+        start: typeof row.start === "number" ? row.start : 0,
+        end: typeof row.end === "number" ? row.end : 0,
+        text: row.text.trim(),
+      },
+    ];
+  });
+}
+
+function formatSrtTime(seconds: number): string {
+  const totalMs = Math.max(0, Math.round(seconds * 1000));
+  const hours = Math.floor(totalMs / 3_600_000);
+  const minutes = Math.floor((totalMs % 3_600_000) / 60_000);
+  const secs = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+}
+
+export function segmentsToSrt(segments: TranscriptSegment[]): string | null {
+  if (segments.length === 0) return null;
+  return segments
+    .map(
+      (segment, index) =>
+        `${index + 1}\n${formatSrtTime(segment.start)} --> ${formatSrtTime(segment.end)}\n${segment.text}`
+    )
+    .join("\n\n");
 }
 
 export function parseTranscriptActorItem(
   item: TranscriptActorItem | undefined
-): TranscriptActorItem {
+): NormalizedTranscriptItem {
   if (!item) {
     throw new Error("The transcript Actor returned no reel rows.");
   }
-  if (item.errorCode === "PROVIDER_INACTIVE") {
-    throw new Error(TRANSCRIPT_PROVIDER_INACTIVE);
+
+  const errorMessage = item.errMsg?.trim() || item.errorMessage?.trim() || null;
+  const transcript = (item.text ?? item.transcript ?? "").trim() || null;
+  const segments = asSegments(item.segments);
+  const hasTranscript = Boolean(transcript) && !errorMessage;
+
+  if (errorMessage && !hasTranscript) {
+    throw new Error(errorMessage);
   }
-  if (item.errorCode === "BYO_TOKEN_REJECTED") {
-    throw new Error(
-      "Bright Data rejected the BRIGHTDATA_API_TOKEN. Check that the token is active and can run Instagram discovery."
-    );
-  }
-  if (item.errorCode === "NO_REELS_FOUND") {
-    throw new Error(
-      item.message ||
-        "The transcript Actor could not find that public reel. Check the Instagram URL."
-    );
-  }
-  return item;
+
+  return {
+    url: item.url ?? null,
+    shortcode: item.code ?? item.shortcode ?? null,
+    transcript,
+    wordCount: transcript ? transcript.split(/\s+/).filter(Boolean).length : null,
+    hasTranscript,
+    segments,
+    srt: segmentsToSrt(segments),
+    errorMessage: hasTranscript
+      ? null
+      : "This reel has no detectable speech, so there is no transcript.",
+  };
 }
 
 async function apifyFetch<T>(
@@ -98,7 +134,6 @@ async function apifyFetch<T>(
 
 export async function runInstagramTranscriptActor(params: {
   reelUrl: string;
-  language?: string;
 }): Promise<TranscriptActorResult> {
   const token = getApifyToken();
   if (!token) {
@@ -107,24 +142,20 @@ export async function runInstagramTranscriptActor(params: {
     );
   }
 
-  const brightDataApiToken = getBrightDataToken();
-  const input: Record<string, unknown> = {
-    reelUrls: [params.reelUrl],
-    language: params.language ?? "",
-    model: "small",
-    maxSecondsPerReel: 180,
-    includeSrt: true,
-  };
-  if (brightDataApiToken) {
-    input.brightDataApiToken = brightDataApiToken;
-  }
-
   const started = await apifyFetch<{
     data: { id: string; defaultDatasetId: string; status: string };
-  }>(`/actors/${ACTOR_ID}/runs?waitForFinish=180`, token, {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+  }>(
+    `/actors/${ACTOR_ID}/runs?waitForFinish=180&maxTotalChargeUsd=${MAX_CHARGE_USD}`,
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        videoUrl: params.reelUrl,
+        bulkUrls: [],
+        enhancedcrawl: true,
+      }),
+    }
+  );
 
   let run = started.data;
   const deadline = Date.now() + 180_000;

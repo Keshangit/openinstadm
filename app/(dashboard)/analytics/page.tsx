@@ -11,6 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { loadAccountDailyViews } from "@/lib/analytics/account-views";
 import { loadOverviewData, parseOverviewCount } from "@/lib/server/overview";
 import { formatTimeAgo } from "@/lib/utils/time";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,7 @@ import {
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
 
-export const maxDuration = 60;
+export const maxDuration = 90;
 
 function AnalyticsSkeleton() {
   return (
@@ -97,6 +98,10 @@ async function AnalyticsContent({
     account,
     count,
   });
+  const dailyViews = await loadAccountDailyViews({
+    account,
+    posts: data.posts,
+  });
 
   return (
     <div className="space-y-6">
@@ -147,7 +152,11 @@ async function AnalyticsContent({
         </Alert>
       )}
 
-      <AnalyticsDashboard posts={data.posts} accountId={account.id} />
+      <AnalyticsDashboard
+        posts={data.posts}
+        accountId={account.id}
+        dailyViews={dailyViews}
+      />
     </div>
   );
 }

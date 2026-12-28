@@ -4,6 +4,8 @@ import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import {
   extractReelTranscript,
   getStoredReelTranscript,
+  listStoredReelTranscripts,
+  saveReelScript,
 } from "@/lib/transcripts/extract";
 
 export const maxDuration = 180;
@@ -43,10 +45,8 @@ export async function GET(request: NextRequest) {
 
   const mediaId = request.nextUrl.searchParams.get("mediaId");
   if (!mediaId) {
-    return NextResponse.json(
-      { success: false, error: "mediaId is required" },
-      { status: 400 }
-    );
+    const data = await listStoredReelTranscripts(resolved.account.id);
+    return NextResponse.json({ success: true, data });
   }
 
   const data = await getStoredReelTranscript({
@@ -54,6 +54,65 @@ export async function GET(request: NextRequest) {
     mediaId,
   });
   return NextResponse.json({ success: true, data });
+}
+
+export async function PATCH(request: NextRequest) {
+  const workspaceId = await getCurrentWorkspaceId();
+  if (!workspaceId) {
+    return NextResponse.json(
+      { success: false, error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const body = (await request.json().catch(() => ({}))) as {
+      mediaId?: string;
+      instagramAccountId?: string;
+      permalink?: string;
+      script?: string;
+    };
+    if (!body.mediaId) {
+      return NextResponse.json(
+        { success: false, error: "mediaId is required" },
+        { status: 400 }
+      );
+    }
+    if (typeof body.script !== "string") {
+      return NextResponse.json(
+        { success: false, error: "script is required" },
+        { status: 400 }
+      );
+    }
+
+    const account = await getWorkspaceInstagramAccount(
+      workspaceId,
+      body.instagramAccountId ?? null
+    );
+    if (!account) {
+      return NextResponse.json(
+        { success: false, error: "Instagram account not connected" },
+        { status: 400 }
+      );
+    }
+
+    const data = await saveReelScript({
+      workspaceId,
+      instagramAccountId: account.id,
+      mediaId: body.mediaId,
+      permalink: body.permalink,
+      script: body.script,
+    });
+    return NextResponse.json({ success: true, data });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: err instanceof Error ? err.message : "Could not save the script",
+      },
+      { status: 400 }
+    );
+  }
 }
 
 export async function POST(request: NextRequest) {

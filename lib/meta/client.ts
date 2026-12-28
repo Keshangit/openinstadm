@@ -696,6 +696,134 @@ export async function getMediaInsights(
   return result;
 }
 
+/** One day of account-level views. */
+export interface AccountViewsPoint {
+  /** ISO date (YYYY-MM-DD) the views belong to. */
+  date: string;
+  views: number;
+}
+
+const ACCOUNT_VIEWS_MAX_DAYS = 30;
+
+function utcDayUnix(date: Date): number {
+  return Math.floor(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 1000
+  );
+}
+
+function isoFromEndTime(endTime: string | undefined, fallback: Date): string {
+  if (endTime) return endTime.slice(0, 10);
+  return fallback.toISOString().slice(0, 10);
+}
+
+async function fetchAccountViewsPayload(
+  accessToken: string,
+  instagramAccountId: string,
+  params: Record<string, string>
+): Promise<{
+  data: Array<{
+    name: string;
+    values?: Array<{ value: number; end_time?: string }>;
+    total_value?: { value?: number };
+  }>;
+}> {
+  const url = new URL(`${instagramGraphBase()}/${instagramAccountId}/insights`);
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+  url.searchParams.set("access_token", accessToken);
+  const response = await fetch(url.toString());
+  return handleResponse(response);
+}
+
+/**
+ * Daily account views for the last 30 days.
+ *
+ * Instagram Login documents `views` as a day `total_value`. Some accounts also
+ * return a time series, so this tries that first and otherwise asks for one
+ * total per day. Returns null when the metric is unavailable.
+ */
+export async function getAccountViewsSeries(
+  accessToken: string,
+  instagramAccountId: string,
+  days: number = ACCOUNT_VIEWS_MAX_DAYS
+): Promise<AccountViewsPoint[] | null> {
+  const span = Math.min(Math.max(days, 1), ACCOUNT_VIEWS_MAX_DAYS);
+  const untilDate = new Date();
+  const sinceDate = new Date(untilDate);
+  sinceDate.setUTCDate(sinceDate.getUTCDate() - (span - 1));
+  const since = utcDayUnix(sinceDate);
+  const until = Math.floor(Date.now() / 1000);
+
+  try {
+    const series = await fetchAccountViewsPayload(accessToken, instagramAccountId, {
+      metric: "views",
+      period: "day",
+      metric_type: "time_series",
+      since: String(since),
+      until: String(until),
+    });
+    const metric = series.data.find((entry) => entry.name === "views");
+    if (metric?.values?.length) {
+      return metric.values.map((point) => ({
+        date: isoFromEndTime(point.end_time, untilDate),
+        views: point.value ?? 0,
+      }));
+    }
+  } catch (err) {
+    if (err instanceof PermissionError) throw err;
+  }
+
+  const offsets = Array.from({ length: span }, (_, index) => span - 1 - index);
+  const points: AccountViewsPoint[] = [];
+  const concurrency = 6;
+  let cursor = 0;
+  let unavailable = false;
+
+  async function worker() {
+    while (cursor < offsets.length && !unavailable) {
+      const offset = offsets[cursor++];
+      const day = new Date();
+      day.setUTCDate(day.getUTCDate() - offset);
+      const dayStart = utcDayUnix(day);
+      const dayEnd = offset === 0 ? until : dayStart + 86_400 - 1;
+      try {
+        const payload = await fetchAccountViewsPayload(
+          accessToken,
+          instagramAccountId,
+          {
+            metric: "views",
+            period: "day",
+            metric_type: "total_value",
+            since: String(dayStart),
+            until: String(dayEnd),
+          }
+        );
+        const metric = payload.data.find((entry) => entry.name === "views");
+        const views = metric?.total_value?.value ?? metric?.values?.[0]?.value;
+        if (typeof views === "number") {
+          points.push({ date: day.toISOString().slice(0, 10), views });
+        }
+      } catch (err) {
+        if (err instanceof PermissionError) throw err;
+        unavailable = true;
+        console.warn(
+          "[Instagram] daily views unavailable:",
+          err instanceof Error ? err.message : err
+        );
+      }
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, offsets.length) }, () => worker())
+  );
+
+  return points.length
+    ? points.sort((a, b) => a.date.localeCompare(b.date))
+    : null;
+}
+
 /** One day of net follower change, as reported by account insights. */
 export interface FollowerCountPoint {
   /** ISO date (YYYY-MM-DD) the change is attributed to. */

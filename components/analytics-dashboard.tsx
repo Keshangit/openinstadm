@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { gooeyToast } from "goey-toast";
 import AnalyticsTrendChart from "@/components/analytics-trend-chart";
+import ReelScriptsPanel from "@/components/reel-scripts-panel";
 import {
   AnalyticsEngagementChart,
   AnalyticsRetentionChart,
@@ -22,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Sheet,
   SheetContent,
@@ -47,6 +49,7 @@ import {
   mediaTypeLabel,
   type ScoredPost,
 } from "@/lib/analytics/post-performance";
+import type { DailyViewPoint } from "@/lib/analytics/account-views";
 import type { OverviewPost } from "@/lib/server/overview";
 
 type SortKey = "score" | "views" | "engagement" | "date";
@@ -74,9 +77,11 @@ function formatDate(iso: string): string {
 export default function AnalyticsDashboard({
   posts,
   accountId,
+  dailyViews,
 }: {
   posts: OverviewPost[];
   accountId: string;
+  dailyViews: DailyViewPoint[];
 }) {
   const analytics = useMemo(() => buildPostAnalytics(posts), [posts]);
   const [query, setQuery] = useState("");
@@ -143,7 +148,7 @@ export default function AnalyticsDashboard({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <AnalyticsTrendChart data={analytics.trend} />
+        <AnalyticsTrendChart data={dailyViews} />
         <Card>
           <CardHeader>
             <CardTitle>Format performance</CardTitle>
@@ -175,6 +180,8 @@ export default function AnalyticsDashboard({
           </CardContent>
         </Card>
       </div>
+
+      <ReelScriptsPanel posts={analytics.posts} accountId={accountId} />
 
       <div>
         <Card>
@@ -280,6 +287,7 @@ interface ReelTranscriptView {
   mediaId: string;
   permalink: string | null;
   transcript: string | null;
+  script: string | null;
   language: string | null;
   srt: string | null;
   wordCount: number | null;
@@ -351,8 +359,10 @@ function PostDetailSheet({
 }) {
   const [detail, setDetail] = useState<MediaInsightDetail | null>(null);
   const [transcript, setTranscript] = useState<ReelTranscriptView | null>(null);
+  const [scriptDraft, setScriptDraft] = useState("");
   const [transcriptError, setTranscriptError] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [savingScript, setSavingScript] = useState(false);
   const loading = open && Boolean(post) && detail === null;
   const durationSeconds = useVideoDuration(detail?.mediaUrl ?? null);
 
@@ -406,7 +416,9 @@ function PostDetailSheet({
         if (!response.ok || !payload.success) {
           throw new Error(payload.error ?? "Could not load transcript");
         }
-        setTranscript((payload.data as ReelTranscriptView | null) ?? null);
+        const row = (payload.data as ReelTranscriptView | null) ?? null;
+        setTranscript(row);
+        setScriptDraft(row?.script ?? row?.transcript ?? "");
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -436,7 +448,9 @@ function PostDetailSheet({
       if (!response.ok || !payload.success) {
         throw new Error(payload.error ?? "Could not extract transcript");
       }
-      setTranscript(payload.data as ReelTranscriptView);
+      const row = payload.data as ReelTranscriptView;
+      setTranscript(row);
+      setScriptDraft(row.script ?? row.transcript ?? "");
       gooeyToast.success(
         payload.data?.hasTranscript
           ? "Transcript ready"
@@ -501,6 +515,94 @@ function PostDetailSheet({
               {mediaTypeLabel(post.mediaType)} · {formatDate(post.timestamp)}
             </p>
           </div>
+          {isReel && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">Script</p>
+                <div className="flex items-center gap-2">
+                  {scriptDraft && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(scriptDraft);
+                        gooeyToast.success("Script copied");
+                      }}
+                    >
+                      <Copy />
+                      Copy
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={extracting}
+                    onClick={() => extractTranscript(Boolean(transcript?.hasTranscript))}
+                  >
+                    {extracting
+                      ? "Extracting…"
+                      : transcript?.hasTranscript
+                        ? "Refresh script"
+                        : "Extract script"}
+                  </Button>
+                </div>
+              </div>
+              <Textarea
+                value={scriptDraft}
+                onChange={(event) => setScriptDraft(event.target.value)}
+                placeholder="Extract the spoken script, then edit and save it for planning."
+                className="min-h-36"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {transcriptError ||
+                    transcript?.errorMessage ||
+                    "A typical reel costs about $0.006 to $0.02 to extract."}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={savingScript}
+                  onClick={async () => {
+                    if (!post) return;
+                    setSavingScript(true);
+                    setTranscriptError(null);
+                    try {
+                      const response = await fetch("/api/instagram/transcripts", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          mediaId: post.id,
+                          instagramAccountId: accountId,
+                          permalink: post.permalink,
+                          script: scriptDraft,
+                        }),
+                      });
+                      const payload = await response.json();
+                      if (!response.ok || !payload.success) {
+                        throw new Error(payload.error ?? "Could not save the script");
+                      }
+                      const row = payload.data as ReelTranscriptView;
+                      setTranscript(row);
+                      setScriptDraft(row.script ?? "");
+                      gooeyToast.success("Script saved");
+                    } catch (error) {
+                      const message =
+                        error instanceof Error ? error.message : "Could not save the script";
+                      setTranscriptError(message);
+                      gooeyToast.error(message);
+                    } finally {
+                      setSavingScript(false);
+                    }
+                  }}
+                >
+                  {savingScript ? "Saving…" : "Save script"}
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="flex items-end justify-between">
             <div>
               <p className="text-3xl font-semibold tabular-nums">{post.score}</p>
@@ -613,61 +715,6 @@ function PostDetailSheet({
               starts when analytics began recording.
             </p>
           </div>
-
-          {isReel && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-medium">Transcript</p>
-                <div className="flex items-center gap-2">
-                  {transcript?.transcript && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(transcript.transcript ?? "");
-                        gooeyToast.success("Transcript copied");
-                      }}
-                    >
-                      <Copy />
-                      Copy
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={extracting}
-                    onClick={() => extractTranscript(Boolean(transcript?.hasTranscript))}
-                  >
-                    {extracting
-                      ? "Extracting…"
-                      : transcript?.hasTranscript
-                        ? "Refresh transcript"
-                        : "Extract transcript"}
-                  </Button>
-                </div>
-              </div>
-              {transcript?.hasTranscript && transcript.transcript ? (
-                <div className="space-y-2">
-                  <p className="whitespace-pre-wrap rounded-lg border border-border px-3 py-2 text-sm leading-6">
-                    {transcript.transcript}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {transcript.language ? `${transcript.language.toUpperCase()} · ` : ""}
-                    {transcript.wordCount ?? 0} words
-                    {transcript.truncated ? " · truncated" : ""}
-                    . Each spoken reel costs $0.02 on Apify.
-                  </p>
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {transcriptError ||
-                    transcript?.errorMessage ||
-                    "Extract the spoken words from this reel with Whisper. Silent reels are free; a reel with speech costs $0.02."}
-                </p>
-              )}
-            </div>
-          )}
 
           <div className="grid grid-cols-2 gap-2">
             {metrics.map((metric) => (
