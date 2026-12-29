@@ -144,6 +144,14 @@ async function resolvePermalink(params: {
   return body.permalink;
 }
 
+export async function extractInspirationTranscript(reelUrl: string) {
+  const { item } = await runInstagramTranscriptActor({ reelUrl });
+  if (!item.hasTranscript || !item.transcript) {
+    throw new Error(item.errorMessage || "This reel has no detectable speech.");
+  }
+  return item;
+}
+
 export async function extractReelTranscript(params: {
   workspaceId: string;
   account: Pick<InstagramAccount, "id" | "accessToken">;

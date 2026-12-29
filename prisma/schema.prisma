@@ -346,6 +346,9 @@ model ContentScript {
   workspaceId        String
   instagramAccountId String
   title              String
+  /// Spoken words pulled from the inspiration reel.
+  sourceScript       String?
+  /// The version rewritten for this account.
   script             String   @default("")
   caption            String?
   /// Optional Instagram media id when this script belongs to a posted reel.

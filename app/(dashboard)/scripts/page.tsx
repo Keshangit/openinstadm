@@ -7,16 +7,14 @@ import ReelScriptsStudio from "@/components/reel-scripts-studio";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
-import { loadOverviewData } from "@/lib/server/overview";
 import { cn } from "@/lib/utils";
 import {
   canManageCampaigns,
   canManageInstagramAccounts,
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
-
-export const maxDuration = 60;
 
 function ScriptsSkeleton() {
   return (
@@ -52,7 +50,6 @@ async function ScriptsContent({
     typeof params.instagramAccountId === "string"
       ? params.instagramAccountId
       : "all";
-  const mediaId = typeof params.mediaId === "string" ? params.mediaId : null;
 
   const account = await getWorkspaceInstagramAccount(
     context.workspaceId,
@@ -70,7 +67,7 @@ async function ScriptsContent({
             No Instagram account connected
           </p>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Connect an account to save reel scripts and plan the next posts.
+            Connect an account to extract inspiration scripts and rewrite them.
           </p>
           {canManageInstagramAccounts(context) && (
             <Link
@@ -85,10 +82,10 @@ async function ScriptsContent({
     );
   }
 
-  const { data } = await loadOverviewData({
-    workspaceId: context.workspaceId,
-    account,
-    count: "all",
+  const accounts = await prisma.instagramAccount.findMany({
+    where: { workspaceId: context.workspaceId },
+    select: { id: true, username: true, instagramId: true },
+    orderBy: { connectedAt: "desc" },
   });
 
   return (
@@ -99,22 +96,17 @@ async function ScriptsContent({
             Scripts
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Save reel scripts, plan the next posts, and prepare the video and
-            cover for @{data.account.username}.
+            Extract a script from an inspiration reel, then rewrite it for @
+            {account.username}.
           </p>
         </div>
-        {data.accounts.length > 1 && (
-          <AccountUrlFilter
-            accounts={data.accounts}
-            value={selectedAccountId}
-          />
+        {accounts.length > 1 && (
+          <AccountUrlFilter accounts={accounts} value={selectedAccountId} />
         )}
       </div>
       <ReelScriptsStudio
-        posts={data.posts}
         accountId={account.id}
         canManage={canManageCampaigns(context)}
-        initialMediaId={mediaId}
       />
     </div>
   );

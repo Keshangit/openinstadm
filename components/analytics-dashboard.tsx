@@ -9,7 +9,6 @@ import {
   TrendDown,
   Trophy,
 } from "@phosphor-icons/react";
-import Link from "next/link";
 import AnalyticsTrendChart from "@/components/analytics-trend-chart";
 import {
   AnalyticsEngagementChart,
@@ -428,14 +427,6 @@ function PostDetailSheet({
               {mediaTypeLabel(post.mediaType)} · {formatDate(post.timestamp)}
             </p>
           </div>
-          {isReel && (
-            <Link
-              href={`/scripts?mediaId=${encodeURIComponent(post.id)}`}
-              className="inline-flex text-sm font-medium text-primary hover:underline"
-            >
-              Open script planner
-            </Link>
-          )}
           <div className="flex items-end justify-between">
             <div>
               <p className="text-3xl font-semibold tabular-nums">{post.score}</p>

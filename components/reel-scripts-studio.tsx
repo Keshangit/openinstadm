@@ -1,19 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { gooeyToast } from "goey-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { OverviewPost } from "@/lib/server/overview";
 import type { ContentScriptView } from "@/lib/scripts/content-scripts";
-import type { ReelTranscriptView } from "@/lib/transcripts/extract";
-
-function isReel(post: OverviewPost): boolean {
-  return post.mediaType === "REELS" || post.mediaType === "VIDEO";
-}
 
 function todayIst(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -25,29 +19,17 @@ function todayIst(): string {
 }
 
 export default function ReelScriptsStudio({
-  posts,
   accountId,
   canManage,
-  initialMediaId,
 }: {
-  posts: OverviewPost[];
   accountId: string;
   canManage: boolean;
-  initialMediaId?: string | null;
 }) {
-  const reels = useMemo(
-    () =>
-      [...posts]
-        .filter(isReel)
-        .sort(
-          (a, b) =>
-            new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-        ),
-    [posts]
-  );
   const [scripts, setScripts] = useState<ContentScriptView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [inspirationUrl, setInspirationUrl] = useState("");
   const [title, setTitle] = useState("");
+  const [sourceScript, setSourceScript] = useState("");
   const [script, setScript] = useState("");
   const [caption, setCaption] = useState("");
   const [plannedDate, setPlannedDate] = useState(todayIst());
@@ -61,23 +43,22 @@ export default function ReelScriptsStudio({
   const [error, setError] = useState<string | null>(null);
 
   const selected = scripts.find((item) => item.id === selectedId) ?? null;
-  const selectedReel = selected?.mediaId
-    ? reels.find((reel) => reel.id === selected.mediaId) ?? null
-    : null;
 
   function applyScript(row: ContentScriptView) {
     setSelectedId(row.id);
     setTitle(row.title);
+    setSourceScript(row.sourceScript ?? "");
     setScript(row.script);
     setCaption(row.caption ?? "");
     setPlannedDate(row.plannedDate ?? todayIst());
     setPlannedTime(row.plannedTime ?? "18:30");
     setHostedMediaId(row.hostedMediaId);
     setHostedCoverId(row.hostedCoverId);
+    setInspirationUrl(row.permalink ?? "");
     setError(null);
   }
 
-  async function loadScripts(preferMediaId?: string | null) {
+  async function loadScripts() {
     const params = new URLSearchParams({ instagramAccountId: accountId });
     const response = await fetch(`/api/scripts?${params}`);
     const payload = await response.json();
@@ -86,35 +67,54 @@ export default function ReelScriptsStudio({
     }
     const rows = (payload.data as ContentScriptView[]) ?? [];
     setScripts(rows);
-    const preferred =
-      (preferMediaId
-        ? rows.find((row) => row.mediaId === preferMediaId)
-        : null) ??
-      rows.find((row) => row.id === selectedId) ??
-      rows[0] ??
-      null;
+    const preferred = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
     if (preferred) applyScript(preferred);
-    return rows;
   }
 
   useEffect(() => {
-    void loadScripts(initialMediaId).catch((loadError: unknown) => {
+    void loadScripts().catch((loadError: unknown) => {
       setError(loadError instanceof Error ? loadError.message : "Could not load scripts");
     });
-    // Load once for this account. Later refreshes happen after save/create.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, initialMediaId]);
+  }, [accountId]);
 
-  async function createDraft(fromReel?: OverviewPost) {
+  async function extractInspiration() {
+    setExtracting(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/scripts/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: inspirationUrl,
+          instagramAccountId: accountId,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error ?? "Could not extract the script");
+      }
+      const row = payload.data as ContentScriptView;
+      setScripts((prev) => [row, ...prev.filter((item) => item.id !== row.id)]);
+      applyScript(row);
+      gooeyToast.success("Inspiration script extracted");
+    } catch (extractError) {
+      const message =
+        extractError instanceof Error ? extractError.message : "Could not extract the script";
+      setError(message);
+      gooeyToast.error(message);
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function createDraft() {
     const response = await fetch("/api/scripts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         instagramAccountId: accountId,
-        title: fromReel?.caption?.slice(0, 80) || "Untitled script",
-        mediaId: fromReel?.id,
-        permalink: fromReel?.permalink,
-        caption: fromReel?.caption ?? "",
+        title: "Untitled script",
       }),
     });
     const payload = await response.json();
@@ -124,32 +124,6 @@ export default function ReelScriptsStudio({
     const row = payload.data as ContentScriptView;
     setScripts((prev) => [row, ...prev.filter((item) => item.id !== row.id)]);
     applyScript(row);
-    return row;
-  }
-
-  async function openReel(reel: OverviewPost) {
-    try {
-      const existing = scripts.find((item) => item.mediaId === reel.id);
-      const row = existing ?? (await createDraft(reel));
-      applyScript(row);
-      if (!row.script) {
-        const params = new URLSearchParams({
-          mediaId: reel.id,
-          instagramAccountId: accountId,
-        });
-        const response = await fetch(`/api/instagram/transcripts?${params}`);
-        const payload = await response.json();
-        const transcript = payload.data as ReelTranscriptView | null;
-        if (transcript?.script || transcript?.transcript) {
-          setScript(transcript.script ?? transcript.transcript ?? "");
-        }
-      }
-    } catch (openError) {
-      const message =
-        openError instanceof Error ? openError.message : "Could not open that reel";
-      setError(message);
-      gooeyToast.error(message);
-    }
   }
 
   async function saveScript() {
@@ -178,18 +152,6 @@ export default function ReelScriptsStudio({
       const row = payload.data as ContentScriptView;
       setScripts((prev) => prev.map((item) => (item.id === row.id ? row : item)));
       applyScript(row);
-      if (row.mediaId) {
-        await fetch("/api/instagram/transcripts", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mediaId: row.mediaId,
-            instagramAccountId: accountId,
-            permalink: row.permalink,
-            script,
-          }),
-        });
-      }
       gooeyToast.success("Script saved");
       return true;
     } catch (saveError) {
@@ -200,43 +162,6 @@ export default function ReelScriptsStudio({
       return false;
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function extractScript(refresh = false) {
-    if (!selected?.mediaId) return;
-    setExtracting(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/instagram/transcripts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mediaId: selected.mediaId,
-          instagramAccountId: accountId,
-          permalink: selected.permalink,
-          refresh,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.error ?? "Could not extract the script");
-      }
-      const row = payload.data as ReelTranscriptView;
-      const nextScript = row.script ?? row.transcript ?? "";
-      setScript(nextScript);
-      gooeyToast.success(
-        row.hasTranscript ? "Script extracted" : row.errorMessage || "No speech found"
-      );
-    } catch (extractError) {
-      const message =
-        extractError instanceof Error
-          ? extractError.message
-          : "Could not extract the script";
-      setError(message);
-      gooeyToast.error(message);
-    } finally {
-      setExtracting(false);
     }
   }
 
@@ -304,9 +229,7 @@ export default function ReelScriptsStudio({
 
   async function removeScript() {
     if (!selected) return;
-    const response = await fetch(`/api/scripts?id=${selected.id}`, {
-      method: "DELETE",
-    });
+    const response = await fetch(`/api/scripts?id=${selected.id}`, { method: "DELETE" });
     const payload = await response.json();
     if (!response.ok || !payload.success) {
       gooeyToast.error(payload.error ?? "Could not delete the script");
@@ -318,25 +241,49 @@ export default function ReelScriptsStudio({
     else {
       setSelectedId(null);
       setTitle("");
+      setSourceScript("");
       setScript("");
       setCaption("");
+      setInspirationUrl("");
     }
     gooeyToast.success("Script deleted");
   }
 
-  const drafts = scripts.filter((item) => !item.mediaId);
-  const posted = scripts.filter((item) => item.mediaId);
-
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
-      <div className="space-y-4">
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="gap-3">
+          <p className="text-sm font-medium">Inspiration reel</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              value={inspirationUrl}
+              onChange={(event) => setInspirationUrl(event.target.value)}
+              placeholder="https://www.instagram.com/reel/..."
+            />
+            <Button
+              type="button"
+              disabled={extracting || !inspirationUrl.trim()}
+              onClick={() => void extractInspiration()}
+            >
+              {extracting ? "Extracting…" : "Extract script"}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Paste a reel URL, extract the spoken script, then rewrite it for your
+            account. A typical reel costs about $0.006 to $0.02.
+          </p>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
         <Card>
           <CardContent className="gap-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-medium">Drafts</p>
+              <p className="text-sm font-medium">Saved scripts</p>
               <Button
                 type="button"
                 size="sm"
+                variant="outline"
                 onClick={() =>
                   void createDraft().catch((createError: unknown) => {
                     gooeyToast.error(
@@ -350,12 +297,12 @@ export default function ReelScriptsStudio({
                 New script
               </Button>
             </div>
-            {drafts.length === 0 ? (
+            {scripts.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Start a new script to plan the next reel.
+                Extract an inspiration reel to start a script.
               </p>
             ) : (
-              drafts.map((item) => (
+              scripts.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -368,15 +315,11 @@ export default function ReelScriptsStudio({
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{item.title}</span>
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      {item.plannedDate
-                        ? `${item.plannedDate} ${item.plannedTime ?? ""} IST`
-                        : "No date yet"}
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">
+                      {item.permalink || "Written here"}
                     </span>
                   </span>
-                  <Badge variant={item.script ? "success" : "muted"}>
-                    {item.script ? "Saved" : "Empty"}
-                  </Badge>
+                  <Badge variant={item.script ? "success" : "muted"}>Saved</Badge>
                 </button>
               ))
             )}
@@ -385,170 +328,131 @@ export default function ReelScriptsStudio({
 
         <Card>
           <CardContent className="gap-3">
-            <p className="text-sm font-medium">Posted reels</p>
-            {reels.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No posted reels yet</p>
+            {selected ? (
+              <>
+                <Input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Script title"
+                />
+                {sourceScript && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Extracted inspiration
+                    </p>
+                    <p className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border px-3 py-2 text-sm leading-6 text-muted-foreground">
+                      {sourceScript}
+                    </p>
+                  </div>
+                )}
+                <Textarea
+                  value={script}
+                  onChange={(event) => setScript(event.target.value)}
+                  placeholder="Rewrite the script for your setup."
+                  className="min-h-56"
+                />
+                <Textarea
+                  value={caption}
+                  onChange={(event) => setCaption(event.target.value)}
+                  placeholder="Instagram caption"
+                  className="min-h-24"
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    type="date"
+                    value={plannedDate}
+                    onChange={(event) => setPlannedDate(event.target.value)}
+                  />
+                  <Input
+                    type="time"
+                    value={plannedTime}
+                    onChange={(event) => setPlannedTime(event.target.value)}
+                  />
+                </div>
+                {canManage && (
+                  <>
+                    <Input
+                      type="file"
+                      accept="video/mp4,video/quicktime"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void uploadFile(file, "media").catch((uploadError: unknown) => {
+                            gooeyToast.error(
+                              uploadError instanceof Error
+                                ? uploadError.message
+                                : "Video upload failed"
+                            );
+                          });
+                        }
+                      }}
+                    />
+                    {hostedMediaId && (
+                      <p className="text-xs text-muted-foreground">Video ready</p>
+                    )}
+                    <Input
+                      type="file"
+                      accept="image/jpeg"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void uploadFile(file, "cover").catch((uploadError: unknown) => {
+                            gooeyToast.error(
+                              uploadError instanceof Error
+                                ? uploadError.message
+                                : "Cover upload failed"
+                            );
+                          });
+                        }
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Optional JPEG cover, 8 MB max. Planned times are IST.
+                    </p>
+                    {hostedCoverId && (
+                      <p className="text-xs text-muted-foreground">Cover photo ready</p>
+                    )}
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={trialReel}
+                        onChange={(event) => setTrialReel(event.target.checked)}
+                      />
+                      Schedule as trial reel
+                    </label>
+                  </>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" disabled={saving} onClick={() => void saveScript()}>
+                    {saving ? "Saving…" : "Save script"}
+                  </Button>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={scheduling}
+                      onClick={() => void scheduleReel()}
+                    >
+                      {scheduling ? "Scheduling…" : "Schedule reel"}
+                    </Button>
+                  )}
+                  <Button type="button" variant="outline" onClick={() => void removeScript()}>
+                    Delete
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {error ||
+                    "Keep the extracted wording above, then rewrite the script for your product and voice."}
+                </p>
+              </>
             ) : (
-              reels.map((reel) => {
-                const saved = posted.find((item) => item.mediaId === reel.id);
-                return (
-                  <button
-                    key={reel.id}
-                    type="button"
-                    onClick={() => void openReel(reel)}
-                    className={`flex w-full items-start justify-between gap-3 rounded-lg border px-3 py-2 text-left ${
-                      selected?.mediaId === reel.id
-                        ? "border-primary bg-primary/10"
-                        : "border-border hover:bg-muted/40"
-                    }`}
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">
-                        {reel.caption || "Untitled reel"}
-                      </span>
-                      <span className="mt-1 block text-xs text-muted-foreground">
-                        {new Date(reel.timestamp).toLocaleDateString()}
-                      </span>
-                    </span>
-                    <Badge variant={saved?.script ? "success" : "muted"}>
-                      {saved?.script ? "Saved" : "Open"}
-                    </Badge>
-                  </button>
-                );
-              })
+              <p className="text-sm text-muted-foreground">
+                Paste an inspiration reel URL and extract the script.
+              </p>
             )}
           </CardContent>
         </Card>
       </div>
-
-      <Card>
-        <CardContent className="gap-3">
-          {selected ? (
-            <>
-              <Input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Script title"
-              />
-              <Textarea
-                value={script}
-                onChange={(event) => setScript(event.target.value)}
-                placeholder="Write or extract the spoken script here."
-                className="min-h-56"
-              />
-              <Textarea
-                value={caption}
-                onChange={(event) => setCaption(event.target.value)}
-                placeholder="Instagram caption"
-                className="min-h-24"
-              />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  type="date"
-                  value={plannedDate}
-                  onChange={(event) => setPlannedDate(event.target.value)}
-                />
-                <Input
-                  type="time"
-                  value={plannedTime}
-                  onChange={(event) => setPlannedTime(event.target.value)}
-                />
-              </div>
-              {canManage && !selected.mediaId && (
-                <>
-                  <Input
-                    type="file"
-                    accept="video/mp4,video/quicktime"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) {
-                        void uploadFile(file, "media").catch((uploadError: unknown) => {
-                          gooeyToast.error(
-                            uploadError instanceof Error
-                              ? uploadError.message
-                              : "Video upload failed"
-                          );
-                        });
-                      }
-                    }}
-                  />
-                  {hostedMediaId && (
-                    <p className="text-xs text-muted-foreground">Video ready</p>
-                  )}
-                  <Input
-                    type="file"
-                    accept="image/jpeg"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) {
-                        void uploadFile(file, "cover").catch((uploadError: unknown) => {
-                          gooeyToast.error(
-                            uploadError instanceof Error
-                              ? uploadError.message
-                              : "Cover upload failed"
-                          );
-                        });
-                      }
-                    }}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Optional JPEG cover, 8 MB max. Planned times are IST.
-                  </p>
-                  {hostedCoverId && (
-                    <p className="text-xs text-muted-foreground">Cover photo ready</p>
-                  )}
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={trialReel}
-                      onChange={(event) => setTrialReel(event.target.checked)}
-                    />
-                    Schedule as trial reel
-                  </label>
-                </>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {selected.mediaId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={extracting}
-                    onClick={() => void extractScript(Boolean(script))}
-                  >
-                    {extracting ? "Extracting…" : "Extract script"}
-                  </Button>
-                )}
-                <Button type="button" disabled={saving} onClick={() => void saveScript()}>
-                  {saving ? "Saving…" : "Save script"}
-                </Button>
-                {canManage && !selected.mediaId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={scheduling}
-                    onClick={() => void scheduleReel()}
-                  >
-                    {scheduling ? "Scheduling…" : "Schedule reel"}
-                  </Button>
-                )}
-                <Button type="button" variant="outline" onClick={() => void removeScript()}>
-                  Delete
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {error ||
-                  (selectedReel
-                    ? "This script is linked to a posted reel. Extract, rewrite, and save it here."
-                    : "Save the script, caption, and planned IST time, then upload the video and cover to schedule it.")}
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Create a new script or open a posted reel to start planning.
-            </p>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

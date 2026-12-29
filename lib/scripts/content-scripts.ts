@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 export interface ContentScriptView {
   id: string;
   title: string;
+  sourceScript: string | null;
   script: string;
   caption: string | null;
   mediaId: string | null;
@@ -22,6 +23,7 @@ export function toContentScriptView(row: ContentScript): ContentScriptView {
   return {
     id: row.id,
     title: row.title,
+    sourceScript: row.sourceScript,
     script: row.script,
     caption: row.caption,
     mediaId: row.mediaId,
@@ -60,6 +62,7 @@ export async function createContentScript(params: {
   workspaceId: string;
   instagramAccountId: string;
   title?: string;
+  sourceScript?: string | null;
   script?: string;
   caption?: string | null;
   mediaId?: string | null;
@@ -85,6 +88,7 @@ export async function createContentScript(params: {
       workspaceId: params.workspaceId,
       instagramAccountId: params.instagramAccountId,
       title: params.title?.trim() || "Untitled script",
+      sourceScript: params.sourceScript?.trim() || null,
       script: params.script ?? "",
       caption: params.caption?.trim() || null,
       mediaId,
@@ -100,6 +104,7 @@ export async function updateContentScript(params: {
   workspaceId: string;
   id: string;
   title?: string;
+  sourceScript?: string | null;
   script?: string;
   caption?: string | null;
   permalink?: string | null;
@@ -118,6 +123,9 @@ export async function updateContentScript(params: {
     data: {
       ...(params.title !== undefined
         ? { title: params.title.trim() || "Untitled script" }
+        : {}),
+      ...(params.sourceScript !== undefined
+        ? { sourceScript: params.sourceScript?.trim() || null }
         : {}),
       ...(params.script !== undefined ? { script: params.script } : {}),
       ...(params.caption !== undefined

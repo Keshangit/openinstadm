@@ -9,6 +9,7 @@ describe("toContentScriptView", () => {
         workspaceId: "ws",
         instagramAccountId: "ig",
         title: "SaaS metrics reel",
+        sourceScript: "Original hook.",
         script: "Here is the hook.",
         caption: "Save this.",
         mediaId: null,
@@ -22,6 +23,7 @@ describe("toContentScriptView", () => {
       })
     ).toMatchObject({
       title: "SaaS metrics reel",
+      sourceScript: "Original hook.",
       plannedDate: "2026-12-30",
       plannedTime: "18:30",
       hostedCoverId: "cover_1",
