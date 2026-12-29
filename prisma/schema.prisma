@@ -78,6 +78,7 @@ model Workspace {
   publishMedia      PublishMedia[]
   scheduledPosts    ScheduledPost[]
   reelTranscripts   ReelTranscript[]
+  contentScripts    ContentScript[]
 
   @@index([ownerId])
 }
@@ -215,6 +216,7 @@ model InstagramAccount {
   apiSnapshots      ApiSnapshot[]
   scheduledPosts    ScheduledPost[]
   reelTranscripts   ReelTranscript[]
+  contentScripts    ContentScript[]
 
   @@index([workspaceId])
 }
@@ -327,6 +329,34 @@ model ReelTranscript {
   errorCode          String?
   errorMessage       String?
   actorRunId         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, mediaId])
+  @@index([workspaceId, updatedAt])
+}
+
+/// A saved reel script used for planning and creation, either for a new reel
+/// or rewritten from a posted reel.
+model ContentScript {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  title              String
+  script             String   @default("")
+  caption            String?
+  /// Optional Instagram media id when this script belongs to a posted reel.
+  mediaId            String?
+  permalink          String?
+  /// Planned IST calendar date as YYYY-MM-DD.
+  plannedDate        String?
+  /// Planned IST time as HH:MM.
+  plannedTime        String?
+  hostedMediaId      String?
+  hostedCoverId      String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
