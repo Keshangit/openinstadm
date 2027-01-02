@@ -29,12 +29,21 @@ import {
   cancelScheduledPost,
   createScheduledPost,
   listScheduledPosts,
+  retryScheduledPost,
 } from "@/lib/calendar/schedule";
 import { formatIst, utcToIstParts } from "@/lib/calendar/ist";
 import {
   extractReelTranscript,
   getStoredReelTranscript,
 } from "@/lib/transcripts/extract";
+import { extractAndSaveInspirationScript } from "@/lib/scripts/inspiration-extract";
+import { storePublishMedia } from "@/lib/publish/media-store";
+import { hostRemotePublishMedia } from "@/lib/publish/remote-media";
+import {
+  decodeBase64Media,
+  downloadRemoteMedia,
+  sniffContentType,
+} from "@/lib/publish/remote-media";
 
 function textResult(data: unknown) {
   return {
@@ -323,22 +332,45 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Extract reel transcript",
       description:
-        "Run the Apify Instagram transcript Actor on one reel and store the transcript. A typical reel costs about $0.006 to $0.02. Requires confirm=true.",
+        "Run the Apify Instagram transcript Actor on one of your reels, or on any public Instagram reel URL. A typical reel costs about $0.006 to $0.02. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z.boolean(),
-        mediaId: z.string().describe("Instagram media id from list_posts"),
+        mediaId: z
+          .string()
+          .optional()
+          .describe("Instagram media id from list_posts"),
+        reelUrl: z
+          .string()
+          .optional()
+          .describe("Public Instagram reel URL, including inspiration reels"),
         instagramAccountId: z.string().optional(),
         refresh: z.boolean().optional(),
       }),
       annotations: { readOnlyHint: false },
     },
-    async ({ confirm, mediaId, instagramAccountId, refresh }) => {
+    async ({ confirm, mediaId, reelUrl, instagramAccountId, refresh }) => {
       try {
         if (!confirm) {
           return errorResult("Set confirm=true to extract a reel transcript");
         }
         const workspaceId = await resolveMcpWorkspaceId();
-        const { account, analytics } = await loadAccountAnalytics(
+        const account = await getWorkspaceInstagramAccount(
+          workspaceId,
+          instagramAccountId ?? null
+        );
+        if (!account) return errorResult("Instagram account not connected");
+        if (reelUrl) {
+          const data = await extractAndSaveInspirationScript({
+            workspaceId,
+            instagramAccountId: account.id,
+            url: reelUrl,
+          });
+          return textResult(data);
+        }
+        if (!mediaId) {
+          return errorResult("Provide mediaId or reelUrl");
+        }
+        const { analytics } = await loadAccountAnalytics(
           instagramAccountId,
           "all"
         );
@@ -393,7 +425,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Get publish setup",
       description:
-        "Check whether Instagram publishing is ready, including remaining publish quota. Publishing needs a public HTTPS media URL, or a file uploaded to /api/mcp/media.",
+        "Check whether Instagram publishing is ready, including remaining publish quota. Upload a reel with upload_publish_media, then publish or schedule with the returned hostedMediaId.",
       inputSchema: z.object({
         instagramAccountId: z.string().optional(),
       }),
@@ -428,8 +460,8 @@ export function registerAnalyticsTools(server: McpServer) {
           notes: [
             "Reconnect Instagram after this update so the token includes content publish.",
             "Enable instagram_business_content_publish on the Meta app.",
-            "mediaUrl must be a public HTTPS JPEG or MP4/MOV.",
-            "Reel covers must be a public HTTPS JPEG, 8 MB max. Upload with POST /api/mcp/media and kind=cover.",
+            "Call upload_publish_media with a public HTTPS URL or fileBase64, then pass hostedMediaId.",
+            "Reel covers must be JPEG, 8 MB max. Upload them with upload_publish_media and kind=cover.",
             "Trial reels are shown to non-followers first.",
           ],
         });
@@ -440,11 +472,73 @@ export function registerAnalyticsTools(server: McpServer) {
   );
 
   server.registerTool(
+    "upload_publish_media",
+    {
+      title: "Upload publish media",
+      description:
+        "Store a reel, image, or JPEG cover in OpenInstaDM and return a hostedMediaId. Pass a public HTTPS sourceUrl, or fileBase64 with contentType. Use kind=cover for a JPEG thumbnail. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        kind: z.enum(["media", "cover"]).optional(),
+        sourceUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe("Public HTTPS URL of the MP4, MOV, or JPEG"),
+        fileBase64: z
+          .string()
+          .optional()
+          .describe("Base64 file bytes when the file is not already at a public URL"),
+        contentType: z
+          .string()
+          .optional()
+          .describe("video/mp4, video/quicktime, or image/jpeg"),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async ({ confirm, kind, sourceUrl, fileBase64, contentType }) => {
+      try {
+        if (!confirm) {
+          return errorResult("Set confirm=true to upload publish media");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const purpose = kind === "cover" ? "cover" : "media";
+        let bytes: Uint8Array;
+        let type = contentType;
+        if (sourceUrl) {
+          const downloaded = await downloadRemoteMedia(sourceUrl);
+          bytes = downloaded.bytes;
+          type = downloaded.contentType;
+        } else if (fileBase64) {
+          bytes = decodeBase64Media(fileBase64);
+          type = sniffContentType(bytes, contentType);
+        } else {
+          return errorResult("Provide sourceUrl or fileBase64");
+        }
+        const stored = await storePublishMedia({
+          workspaceId,
+          contentType: type || "application/octet-stream",
+          bytes,
+          purpose,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        });
+        return textResult({
+          ...stored,
+          hostedMediaId: purpose === "media" ? stored.id : undefined,
+          hostedCoverId: purpose === "cover" ? stored.id : undefined,
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Upload failed");
+      }
+    }
+  );
+
+  server.registerTool(
     "publish_instagram_post",
     {
       title: "Publish Instagram post",
       description:
-        "Publish a reel or image to Instagram with a caption. Reels can include a JPEG cover photo. Set trialReel to true to publish a trial reel. Requires confirm=true.",
+        "Publish a reel or image to Instagram with a caption. Upload the file first with upload_publish_media, or pass a public HTTPS mediaUrl. Reels can include a JPEG cover photo. Set trialReel to true to publish a trial reel. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z
           .boolean()
@@ -491,23 +585,48 @@ export function registerAnalyticsTools(server: McpServer) {
         if (input.trialReel && mediaType !== "REELS") {
           return errorResult("Trial posts must be reels");
         }
-        const mediaUrl = await resolvePublishMediaUrl({
+        let mediaUrl = await resolvePublishMediaUrl({
           workspaceId,
           mediaUrl: input.mediaUrl,
           hostedMediaId: input.hostedMediaId,
         });
+        if (!input.hostedMediaId) {
+          try {
+            const hosted = await hostRemotePublishMedia({
+              workspaceId,
+              url: mediaUrl,
+              purpose: "media",
+            });
+            mediaUrl = hosted.url;
+          } catch {
+            // Instagram can still fetch some public URLs this server cannot copy.
+          }
+        }
         const cover = await resolvePublishCoverUrl({
           workspaceId,
           mediaType,
           coverUrl: input.coverUrl,
           hostedCoverId: input.hostedCoverId,
         });
+        let coverUrl = cover.coverUrl;
+        if (coverUrl && !cover.hostedCoverId) {
+          try {
+            const hostedCover = await hostRemotePublishMedia({
+              workspaceId,
+              url: coverUrl,
+              purpose: "cover",
+            });
+            coverUrl = hostedCover.url;
+          } catch {
+            // Keep the original cover URL if the copy fails.
+          }
+        }
         const result = await publishInstagramMedia({
           account,
           mediaType,
           mediaUrl,
           caption: input.caption,
-          coverUrl: cover.coverUrl ?? undefined,
+          coverUrl: coverUrl ?? undefined,
           shareToFeed: input.shareToFeed,
           trialGraduationStrategy: input.trialReel
             ? input.graduationStrategy ?? "MANUAL"
@@ -681,7 +800,10 @@ export function registerAnalyticsTools(server: McpServer) {
             status: post.status,
             mediaType: post.mediaType,
             caption: post.caption,
+            mediaUrl: post.mediaUrl,
             coverUrl: post.coverUrl,
+            hostedMediaId: post.hostedMediaId,
+            hostedCoverId: post.hostedCoverId,
             trialReel: post.trialReel,
             scheduledAtIst: formatIst(post.scheduledAt),
             ...utcToIstParts(post.scheduledAt),
@@ -700,7 +822,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Schedule Instagram post",
       description:
-        "Schedule a reel or image for a future IST date and time. Reels can include a JPEG cover photo. Requires confirm=true.",
+        "Schedule a reel or image for a future IST date and time. Upload the file first with upload_publish_media, or pass a public HTTPS URL. Temporary URLs are copied into OpenInstaDM so they stay available at publish time. Requires confirm=true.",
       inputSchema: z.object({
         confirm: z.boolean(),
         date: z.string().describe("IST date as YYYY-MM-DD"),
@@ -742,6 +864,36 @@ export function registerAnalyticsTools(server: McpServer) {
           status: post.status,
           scheduledAtIst: formatIst(post.scheduledAt),
           timezone: "Asia/Kolkata",
+        });
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : "Failed");
+      }
+    }
+  );
+
+  server.registerTool(
+    "retry_scheduled_post",
+    {
+      title: "Retry scheduled post",
+      description:
+        "Retry a failed or overdue scheduled post. Re-hosts the video and cover when the original URLs still work. Requires confirm=true.",
+      inputSchema: z.object({
+        confirm: z.boolean(),
+        id: z.string(),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    async ({ confirm, id }) => {
+      try {
+        if (!confirm) {
+          return errorResult("Set confirm=true to retry the scheduled post");
+        }
+        const workspaceId = await resolveMcpWorkspaceId();
+        const post = await retryScheduledPost(workspaceId, id);
+        return textResult({
+          id: post.id,
+          status: post.status,
+          scheduledAtIst: formatIst(post.scheduledAt),
         });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : "Failed");

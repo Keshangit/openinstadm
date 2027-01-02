@@ -145,7 +145,7 @@ export async function runInstagramTranscriptActor(params: {
   const started = await apifyFetch<{
     data: { id: string; defaultDatasetId: string; status: string };
   }>(
-    `/actors/${ACTOR_ID}/runs?waitForFinish=180&maxTotalChargeUsd=${MAX_CHARGE_USD}`,
+    `/actors/${ACTOR_ID}/runs?maxTotalChargeUsd=${MAX_CHARGE_USD}`,
     token,
     {
       method: "POST",

@@ -21,9 +21,11 @@ function todayIst(): string {
 export default function ReelScriptsStudio({
   accountId,
   canManage,
+  extractorReady,
 }: {
   accountId: string;
   canManage: boolean;
+  extractorReady: boolean;
 }) {
   const [scripts, setScripts] = useState<ContentScriptView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -269,8 +271,9 @@ export default function ReelScriptsStudio({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Paste a reel URL, extract the spoken script, then rewrite it for your
-            account. A typical reel costs about $0.006 to $0.02.
+            {extractorReady
+              ? "Paste a reel URL, extract the spoken script, then rewrite it for your account. A typical reel costs about $0.006 to $0.02."
+              : "Script extraction needs an Apify API token on the server. Add APIFY_TOKEN, then paste a reel URL here."}
           </p>
         </CardContent>
       </Card>

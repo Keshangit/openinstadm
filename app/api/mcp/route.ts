@@ -14,7 +14,7 @@ const handler = createMcpHandler(
       version: "1.1.0",
     },
     instructions:
-      "Instagram analytics, publishing, calendar, campaigns, and reel transcripts for this OpenInstaDM workspace. Calendar times are IST. Write tools require confirm=true. trigger_comment_campaigns checks recent comments now. extract_reel_transcript runs apple_yang/instagram-transcripts-scraper and typically costs under $0.02 per reel. Reels can include a JPEG cover photo via coverUrl or hostedCoverId. create_campaign can set dmTriggerEnabled so a DM keyword sends the campaign reply. Publishing needs a public HTTPS media URL or a file uploaded to /api/mcp/media.",
+      "Instagram analytics, publishing, calendar, campaigns, and reel transcripts for this OpenInstaDM workspace. Calendar times are IST. Write tools require confirm=true. Upload reels and covers with upload_publish_media using sourceUrl or fileBase64, then publish or schedule with hostedMediaId. extract_reel_transcript accepts mediaId or a public reelUrl and typically costs under $0.02 per reel. create_campaign can set dmTriggerEnabled so a DM keyword sends the campaign reply.",
   }
 );
 

@@ -1,4 +1,4 @@
-const REEL_PATH = /^\/(?:reel|reels|p)\/([A-Za-z0-9_-]+)/;
+const REEL_PATH = /(?:^|\/)(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/;
 
 export interface InspirationReelUrl {
   url: string;

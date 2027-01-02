@@ -32,9 +32,10 @@ export default function SettingsMcp({
             Claude MCP
           </h2>
           <p className="text-sm text-muted-foreground">
-            Connect Claude to this workspace to read analytics, publish or
-            schedule reels in IST with a cover photo, create comment-to-DM
-            campaigns, and turn on DM keyword triggers.
+            Connect Claude to this workspace to read analytics, upload and
+            publish reels, schedule them in IST with a cover photo, extract
+            inspiration scripts, create comment-to-DM campaigns, and turn on DM
+            keyword triggers.
           </p>
         </div>
         <Separator />
@@ -78,8 +79,9 @@ export default function SettingsMcp({
             </li>
             <li>Turn the connector on in a chat and ask about a reel.</li>
             <li>
-              To publish, reconnect Instagram so the token includes content
-              publish, then give Claude a public video URL and caption.
+              To publish, ask Claude to upload the reel with
+              upload_publish_media, then publish or schedule it. A public video
+              URL also works.
             </li>
           </ol>
         </div>

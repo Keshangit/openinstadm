@@ -61,14 +61,22 @@ export async function createPublishContainer(params: {
     body.image_url = params.mediaUrl;
   }
 
-  const response = await fetch(
-    `${instagramGraphBase()}/${params.instagramId}/media`,
-    {
+  let response: Response;
+  try {
+    response = await fetch(`${instagramGraphBase()}/${params.instagramId}/media`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }
-  );
+    });
+  } catch (err) {
+    const cause =
+      err instanceof Error && err.cause instanceof Error
+        ? err.cause.message
+        : err instanceof Error
+          ? err.message
+          : "network error";
+    throw new Error(`Instagram publish request failed: ${cause}`);
+  }
   const data = await graphJson<{ id: string }>(response);
   return data.id;
 }

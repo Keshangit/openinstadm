@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { getApifyToken } from "@/lib/apify/transcript-actor";
 import { cn } from "@/lib/utils";
 import {
   canManageCampaigns,
@@ -107,6 +108,7 @@ async function ScriptsContent({
       <ReelScriptsStudio
         accountId={account.id}
         canManage={canManageCampaigns(context)}
+        extractorReady={Boolean(getApifyToken())}
       />
     </div>
   );
