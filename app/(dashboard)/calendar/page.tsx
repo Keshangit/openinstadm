@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import ContentCalendar from "@/components/content-calendar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
-import { getWorkspaceAccounts } from "@/lib/server/settings";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 import { canManageCampaigns } from "@/lib/workspace-access";
 
 function CalendarSkeleton() {
@@ -26,13 +26,14 @@ export default function CalendarPage() {
 async function CalendarContent() {
   const context = await getCurrentWorkspaceContext();
   if (!context) redirect("/login");
-  const accounts = await getWorkspaceAccounts(context.workspaceId);
+  const account = await getSessionInstagramAccount(context.workspaceId);
   return (
     <ContentCalendar
-      accounts={accounts.map((account) => ({
-        id: account.id,
-        username: account.username,
-      }))}
+      accounts={
+        account
+          ? [{ id: account.id, username: account.username }]
+          : []
+      }
       canManage={canManageCampaigns(context)}
     />
   );

@@ -28,7 +28,6 @@ import {
   Users,
   WarningCircle,
 } from "@phosphor-icons/react/dist/ssr";
-import AccountUrlFilter from "@/components/account-url-filter";
 import CountUp from "@/components/count-up";
 import OverviewFollowerChart from "@/components/overview-follower-chart";
 import OverviewPostsView from "@/components/overview-posts-view";
@@ -40,7 +39,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 import {
   loadOverviewData,
   parseOverviewCount,
@@ -110,18 +109,12 @@ async function OverviewContent({
   if (!context) redirect("/login");
 
   const params = await searchParams;
-  const selectedAccountId =
-    typeof params.instagramAccountId === "string"
-      ? params.instagramAccountId
-      : "all";
   const countParam =
     typeof params.count === "string" ? params.count : undefined;
   const count = parseOverviewCount(countParam);
 
-  const account = await getWorkspaceInstagramAccount(
-    context.workspaceId,
-    selectedAccountId === "all" ? null : selectedAccountId
-  );
+  const account = await getSessionInstagramAccount(context.workspaceId);
+  const selectedAccountId = account?.id ?? "all";
 
   if (!account) {
     return (
@@ -177,7 +170,6 @@ function OverviewView({
   const {
     totals,
     posts,
-    accounts,
     insightsAvailable,
     followers,
     followerHistory,
@@ -225,9 +217,6 @@ function OverviewView({
             count={data.requestedCount}
           />
           <OverviewRangeSelect value={countParam} />
-          {accounts.length > 1 && (
-            <AccountUrlFilter accounts={accounts} value={selectedAccountId} />
-          )}
         </div>
       </div>
 

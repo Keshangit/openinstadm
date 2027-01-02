@@ -2,13 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InstagramLogo } from "@phosphor-icons/react/dist/ssr";
-import AccountUrlFilter from "@/components/account-url-filter";
 import ReelScriptsStudio from "@/components/reel-scripts-studio";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { prisma } from "@/lib/db/client";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 import { getApifyToken } from "@/lib/apify/transcript-actor";
 import { cn } from "@/lib/utils";
 import {
@@ -26,36 +24,21 @@ function ScriptsSkeleton() {
   );
 }
 
-export default async function ScriptsPage(props: {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}) {
+export default async function ScriptsPage() {
   return (
     <div className="space-y-8">
       <Suspense fallback={<ScriptsSkeleton />}>
-        <ScriptsContent searchParams={props.searchParams} />
+        <ScriptsContent />
       </Suspense>
     </div>
   );
 }
 
-async function ScriptsContent({
-  searchParams,
-}: {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}) {
+async function ScriptsContent() {
   const context = await getCurrentWorkspaceContext();
   if (!context) redirect("/login");
 
-  const params = await searchParams;
-  const selectedAccountId =
-    typeof params.instagramAccountId === "string"
-      ? params.instagramAccountId
-      : "all";
-
-  const account = await getWorkspaceInstagramAccount(
-    context.workspaceId,
-    selectedAccountId === "all" ? null : selectedAccountId
-  );
+  const account = await getSessionInstagramAccount(context.workspaceId);
 
   if (!account) {
     return (
@@ -83,27 +66,16 @@ async function ScriptsContent({
     );
   }
 
-  const accounts = await prisma.instagramAccount.findMany({
-    where: { workspaceId: context.workspaceId },
-    select: { id: true, username: true, instagramId: true },
-    orderBy: { connectedAt: "desc" },
-  });
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Scripts
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Extract a script from an inspiration reel, then rewrite it for @
-            {account.username}.
-          </p>
-        </div>
-        {accounts.length > 1 && (
-          <AccountUrlFilter accounts={accounts} value={selectedAccountId} />
-        )}
+      <div className="min-w-0">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          Scripts
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Extract a script from an inspiration reel, then rewrite it for @
+          {account.username}.
+        </p>
       </div>
       <ReelScriptsStudio
         accountId={account.id}

@@ -9,11 +9,11 @@
  *   Pipeline is AI-first then fallback, fixing the "Heya for price" bug.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { gooeyToast } from "goey-toast";
 import { Robot } from "@phosphor-icons/react";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
+import { type AccountOption } from "@/components/account-select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -34,34 +34,21 @@ import {
 import { AiProviderSettings } from "@/components/ai-provider-settings";
 import { AI_PROVIDERS, isAiProvider, type AiProvider } from "@/lib/ai/providers";
 
-const SELECTED_KEY = "inbox-automations:selectedAccount";
-
 export default function InboxAutomationsPage() {
   const queryClient = useQueryClient();
   const workspace = useWorkspaceContext();
   const canManage = canManageInboxAutomations(workspace);
   const owner = isOwner(workspace);
-  const [requestedAccountId, setSelectedAccountId] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return window.sessionStorage.getItem(SELECTED_KEY) ?? "";
-  });
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.accounts,
     queryFn: fetchAccountList,
-    staleTime: 60_000,
+    staleTime: 0,
   });
   const accounts: AccountOption[] = accountsQuery.data?.instagramAccounts ?? [];
 
-  const selectedAccountId = accounts.some((account) => account.id === requestedAccountId)
-    ? requestedAccountId
-    : accountsQuery.data?.selectedInstagramAccountId || accounts[0]?.id || "";
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && selectedAccountId) {
-      window.sessionStorage.setItem(SELECTED_KEY, selectedAccountId);
-    }
-  }, [selectedAccountId]);
+  const selectedAccountId =
+    accountsQuery.data?.selectedInstagramAccountId || accounts[0]?.id || "";
 
   const configQuery = useQuery({
     queryKey: queryKeys.inboxAutomations(selectedAccountId),
@@ -217,14 +204,6 @@ export default function InboxAutomationsPage() {
             One master config per account — AI reply first, then simple fallback. Fixes keyword-shadow bugs.
           </p>
         </div>
-        {accounts.length > 0 && (
-          <AccountSelect
-            accounts={accounts}
-            value={selectedAccountId}
-            onChange={setSelectedAccountId}
-            includeAll={false}
-          />
-        )}
       </div>
 
       {!canManage && <p className="text-sm text-muted-foreground">You have view-only access.</p>}

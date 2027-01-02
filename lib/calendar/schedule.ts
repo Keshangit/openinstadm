@@ -156,9 +156,15 @@ export async function createScheduledPost(params: {
   });
 }
 
-export async function listScheduledPosts(workspaceId: string) {
+export async function listScheduledPosts(
+  workspaceId: string,
+  instagramAccountId?: string | null
+) {
   return prisma.scheduledPost.findMany({
-    where: { workspaceId },
+    where: {
+      workspaceId,
+      ...(instagramAccountId ? { instagramAccountId } : {}),
+    },
     orderBy: { scheduledAt: "asc" },
     include: {
       instagramAccount: { select: { username: true } },

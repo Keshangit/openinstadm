@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import DashboardShell from "@/components/dashboard-shell";
 import { auth } from "@/lib/auth";
-import { getSidebarAccounts } from "@/lib/server/settings";
+import { getSidebarAccountList } from "@/lib/server/settings";
+import { INSTAGRAM_ACCOUNT_COOKIE } from "@/lib/instagram-account-cookie";
 import { WorkspaceProvider } from "@/lib/workspace-context";
 import { WORKSPACE_COOKIE } from "@/lib/workspace-cookie";
 import { getUserWorkspaces } from "@/lib/workspace";
@@ -59,8 +60,16 @@ async function AuthenticatedShell({
     workspaces.find((workspace) => workspace.id === requestedWorkspaceId) ??
     workspaces[0];
 
-  const { username: instagramUsername, count: instagramAccountCount } =
-    await getSidebarAccounts(selected.id);
+  const sidebarAccounts = await getSidebarAccountList(selected.id);
+  const instagramAccounts = Array.isArray(sidebarAccounts.accounts)
+    ? sidebarAccounts.accounts
+    : [];
+  const requestedAccountId =
+    cookieStore.get(INSTAGRAM_ACCOUNT_COOKIE)?.value ?? null;
+  const selectedAccount =
+    instagramAccounts.find((account) => account.id === requestedAccountId) ??
+    instagramAccounts[0] ??
+    null;
 
   return (
     <WorkspaceProvider
@@ -75,8 +84,9 @@ async function AuthenticatedShell({
         workspaceName={selected.name}
         workspaceId={selected.id}
         workspaces={workspaces}
-        instagramUsername={instagramUsername}
-        instagramAccountCount={instagramAccountCount}
+        instagramAccounts={instagramAccounts}
+        selectedInstagramAccountId={selectedAccount?.id ?? null}
+        instagramUsername={selectedAccount?.username ?? null}
         defaultOpen={defaultOpen}
       >
         {children}

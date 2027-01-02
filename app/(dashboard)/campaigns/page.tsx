@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
 import { getCampaignList } from "@/lib/server/automations";
 import { getWorkspaceAccounts } from "@/lib/server/settings";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 import type { AccountOption } from "@/components/account-select";
 
 /**
@@ -57,9 +58,10 @@ async function CampaignsContent() {
     redirect("/login");
   }
 
-  const [campaigns, instagramAccounts] = await Promise.all([
+  const [campaigns, instagramAccounts, selectedAccount] = await Promise.all([
     getCampaignList(workspaceId),
     getWorkspaceAccounts(workspaceId),
+    getSessionInstagramAccount(workspaceId),
   ]);
 
   const accounts: AccountOption[] = instagramAccounts.map((account) => ({
@@ -69,5 +71,11 @@ async function CampaignsContent() {
     name: account.name,
   }));
 
-  return <CampaignsList campaigns={campaigns} accounts={accounts} />;
+  return (
+    <CampaignsList
+      campaigns={campaigns}
+      accounts={accounts}
+      selectedAccountId={selectedAccount?.id ?? "all"}
+    />
+  );
 }

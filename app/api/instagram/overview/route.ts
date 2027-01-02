@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 import { snapshotHeaders } from "@/lib/server/api-snapshots";
 import {
   ALL_OVERVIEW_TTL_SECONDS,
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const account = await getWorkspaceInstagramAccount(
+  const account = await resolveDashboardInstagramAccount(
     workspaceId,
     request.nextUrl.searchParams.get("instagramAccountId")
   );

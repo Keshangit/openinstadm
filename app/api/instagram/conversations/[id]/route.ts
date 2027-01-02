@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 import { getConversationMessages, MetaApiError } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
 
   const { id: conversationId } = await params;
 
-  const account = await getWorkspaceInstagramAccount(
+  const account = await resolveDashboardInstagramAccount(
     workspaceId,
     request.nextUrl.searchParams.get("instagramAccountId")
   );

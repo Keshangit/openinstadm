@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserId } from "@/lib/auth";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
 import { getDashboardStats } from "@/lib/server/stats";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 
 export async function GET(request: NextRequest) {
   const workspaceId = await getCurrentWorkspaceId();
@@ -15,10 +16,11 @@ export async function GET(request: NextRequest) {
   const userId = await getCurrentUserId();
   const requestedInstagramAccountId =
     request.nextUrl.searchParams.get("instagramAccountId");
-  const selectedAccountId =
-    requestedInstagramAccountId && requestedInstagramAccountId !== "all"
-      ? requestedInstagramAccountId
-      : null;
+  const account = await resolveDashboardInstagramAccount(
+    workspaceId,
+    requestedInstagramAccountId
+  );
+  const selectedAccountId = account?.id ?? null;
 
   const data = await getDashboardStats(workspaceId, userId, selectedAccountId);
 

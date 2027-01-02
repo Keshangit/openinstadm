@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InstagramLogo, WarningCircle } from "@phosphor-icons/react/dist/ssr";
-import AccountUrlFilter from "@/components/account-url-filter";
 import AnalyticsDashboard from "@/components/analytics-dashboard";
 import OverviewRangeSelect from "@/components/overview-range-select";
 import OverviewRefresh from "@/components/overview-refresh";
@@ -10,7 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 import { loadAccountDailyViews } from "@/lib/analytics/account-views";
 import { loadOverviewData, parseOverviewCount } from "@/lib/server/overview";
 import { formatTimeAgo } from "@/lib/utils/time";
@@ -55,17 +54,11 @@ async function AnalyticsContent({
   if (!context) redirect("/login");
 
   const params = await searchParams;
-  const selectedAccountId =
-    typeof params.instagramAccountId === "string"
-      ? params.instagramAccountId
-      : "all";
   const countParam = typeof params.count === "string" ? params.count : "all";
   const count = parseOverviewCount(countParam);
 
-  const account = await getWorkspaceInstagramAccount(
-    context.workspaceId,
-    selectedAccountId === "all" ? null : selectedAccountId
-  );
+  const account = await getSessionInstagramAccount(context.workspaceId);
+  const selectedAccountId = account?.id ?? "all";
 
   if (!account) {
     return (
@@ -125,12 +118,6 @@ async function AnalyticsContent({
             count={data.requestedCount}
           />
           <OverviewRangeSelect value={countParam} />
-          {data.accounts.length > 1 && (
-            <AccountUrlFilter
-              accounts={data.accounts}
-              value={selectedAccountId}
-            />
-          )}
         </div>
       </div>
 

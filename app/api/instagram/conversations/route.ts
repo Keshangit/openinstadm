@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 import {
   getConversations,
   sendDirectMessage,
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const account = await getWorkspaceInstagramAccount(
+  const account = await resolveDashboardInstagramAccount(
     workspaceId,
     request.nextUrl.searchParams.get("instagramAccountId")
   );
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const account = await getWorkspaceInstagramAccount(
+  const account = await resolveDashboardInstagramAccount(
     workspaceId,
     body.instagramAccountId ?? null
   );

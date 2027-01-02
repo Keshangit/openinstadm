@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 // SSR build: plain-SVG icons that render in Server Components. The CSR build
 // calls React.createContext at module scope and breaks the RSC build collector.
 import { ArrowLeft, ArrowRight, Megaphone } from "@phosphor-icons/react/dist/ssr";
-import AccountUrlFilter from "@/components/account-url-filter";
 import StatusBadge from "@/components/status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { buttonVariants } from "@/components/ui/button";
@@ -13,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
 import { getLogsPage } from "@/lib/server/logs";
-import { getWorkspaceAccounts } from "@/lib/server/settings";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 
 /**
  * DM Logs Page (Server Component)
@@ -108,35 +107,27 @@ async function LogsContent({
   const page = Math.max(1, Number.parseInt(String(rawPage ?? "1"), 10) || 1);
   const statusFilter =
     typeof params.status === "string" ? params.status : "ALL";
-  const selectedAccountId =
-    typeof params.instagramAccountId === "string"
-      ? params.instagramAccountId
-      : "all";
+  const account = await getSessionInstagramAccount(workspaceId);
+  const selectedAccountId = account?.id ?? "all";
 
-  const [accounts, result] = await Promise.all([
-    getWorkspaceAccounts(workspaceId),
-    getLogsPage(workspaceId, {
-      page,
-      limit: 20,
-      status: statusFilter,
-      instagramAccountId: selectedAccountId,
-    }),
-  ]);
+  const result = await getLogsPage(workspaceId, {
+    page,
+    limit: 20,
+    status: statusFilter,
+    instagramAccountId: selectedAccountId,
+  });
 
   const { logs, pagination } = result;
 
   function filterHref({
     nextStatus = statusFilter,
-    nextAccount = selectedAccountId,
     nextPage = 1,
   }: {
     nextStatus?: string;
-    nextAccount?: string;
     nextPage?: number;
   }) {
     const params = new URLSearchParams();
     if (nextStatus !== "ALL") params.set("status", nextStatus);
-    if (nextAccount !== "all") params.set("instagramAccountId", nextAccount);
     if (nextPage > 1) params.set("page", String(nextPage));
     const qs = params.toString();
     return `/logs${qs ? `?${qs}` : ""}`;
@@ -154,17 +145,6 @@ async function LogsContent({
             Every automated DM sent or skipped across your campaigns.
           </p>
         </div>
-        {accounts.length > 1 && (
-          <AccountUrlFilter
-            accounts={accounts.map((account) => ({
-              id: account.id,
-              username: account.username,
-              instagramId: account.instagramId,
-              name: account.name,
-            }))}
-            value={selectedAccountId}
-          />
-        )}
       </div>
 
       {/* Status filters */}

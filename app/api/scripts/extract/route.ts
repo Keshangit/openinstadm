@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 import { extractAndSaveInspirationScript } from "@/lib/scripts/inspiration-extract";
 
 export const maxDuration = 180;
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
       url?: string;
       instagramAccountId?: string;
     };
-    const account = await getWorkspaceInstagramAccount(
+    const account = await resolveDashboardInstagramAccount(
       context.workspaceId,
       body.instagramAccountId ?? null
     );

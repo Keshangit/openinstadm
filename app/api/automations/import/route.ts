@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { invalidateCampaignsCache } from "@/lib/server/automations";
 import { invalidateWorkspaceStats } from "@/lib/server/stats";
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const account = await getWorkspaceInstagramAccount(
+  const account = await resolveDashboardInstagramAccount(
     context.workspaceId,
     parsed.data.instagramAccountId
   );

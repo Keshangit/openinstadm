@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockCookies } = vi.hoisted(() => ({
   mockPrisma: {
     instagramAccount: {
       count: vi.fn(),
@@ -8,15 +8,24 @@ const { mockPrisma } = vi.hoisted(() => ({
       findFirst: vi.fn(),
     },
   },
+  mockCookies: {
+    get: vi.fn(),
+  },
 }));
 
 vi.mock("@/lib/db/client", () => ({
   prisma: mockPrisma,
 }));
 
+vi.mock("next/headers", () => ({
+  cookies: async () => mockCookies,
+}));
+
 import {
   canConnectInstagramAccount,
+  getSessionInstagramAccount,
   getWorkspaceInstagramAccount,
+  resolveDashboardInstagramAccount,
 } from "../lib/instagram-accounts";
 import {
   buildInvitationUrl,
@@ -80,6 +89,31 @@ describe("agency workspace helpers", () => {
     expect(mockPrisma.instagramAccount.findFirst).toHaveBeenLastCalledWith({
       where: { workspaceId: "workspace_123" },
       orderBy: { connectedAt: "desc" },
+    });
+  });
+
+  it("uses the session cookie account until the user switches again", async () => {
+    mockCookies.get.mockReturnValue({ value: "account_session" });
+    mockPrisma.instagramAccount.findFirst.mockResolvedValue({
+      id: "account_session",
+    });
+
+    await getSessionInstagramAccount("workspace_123");
+    expect(mockPrisma.instagramAccount.findFirst).toHaveBeenCalledWith({
+      where: { id: "account_session", workspaceId: "workspace_123" },
+    });
+
+    mockCookies.get.mockReturnValue(undefined);
+    await resolveDashboardInstagramAccount("workspace_123", null);
+    expect(mockPrisma.instagramAccount.findFirst).toHaveBeenLastCalledWith({
+      where: { workspaceId: "workspace_123" },
+      orderBy: { connectedAt: "desc" },
+    });
+
+    mockCookies.get.mockReturnValue({ value: "account_session" });
+    await resolveDashboardInstagramAccount("workspace_123", "account_explicit");
+    expect(mockPrisma.instagramAccount.findFirst).toHaveBeenLastCalledWith({
+      where: { id: "account_explicit", workspaceId: "workspace_123" },
     });
   });
 

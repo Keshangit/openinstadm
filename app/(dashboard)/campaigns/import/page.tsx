@@ -28,13 +28,15 @@ export default function ImportCampaignsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/dashboard/stats")
+    fetch("/api/instagram/accounts")
       .then((res) => res.json())
       .then((payload) => {
         if (payload.success) {
           const next = payload.data.instagramAccounts ?? [];
           setAccounts(next);
-          setSelectedAccountId(next[0]?.id ?? "");
+          setSelectedAccountId(
+            payload.data.selectedInstagramAccountId || next[0]?.id || ""
+          );
         }
       })
       .catch(() => setAccounts([]));

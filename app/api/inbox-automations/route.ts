@@ -9,6 +9,7 @@ import { generateReply } from "@/lib/ai/client";
 import { loadAiConnection } from "@/lib/ai/credentials";
 import { safeAiError } from "@/lib/ai/errors";
 import { AI_PROVIDER_IDS } from "@/lib/ai/providers";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 
 // One master config per Instagram account: AI + fallback only.
 const baseFields = {
@@ -70,7 +71,11 @@ export async function GET(request: NextRequest) {
   const { workspaceId } = context;
   const isOwner = context.role === "OWNER";
   const id = request.nextUrl.searchParams.get("id");
-  const instagramAccountId = request.nextUrl.searchParams.get("instagramAccountId");
+  const requestedAccountId = request.nextUrl.searchParams.get("instagramAccountId");
+  const sessionAccount = requestedAccountId
+    ? null
+    : await resolveDashboardInstagramAccount(workspaceId, null);
+  const instagramAccountId = requestedAccountId ?? sessionAccount?.id ?? null;
 
   if (id) {
     const row = await prisma.inboxAutomation.findFirst({

@@ -16,8 +16,9 @@ interface DashboardShellProps {
   workspaceName: string;
   workspaceId: string;
   workspaces: ShellWorkspace[];
+  instagramAccounts: Array<{ id: string; username: string }>;
+  selectedInstagramAccountId: string | null;
   instagramUsername: string | null;
-  instagramAccountCount: number;
   /** Initial open state derived from the `sidebar_state` cookie on the server. */
   defaultOpen?: boolean;
 }
@@ -27,8 +28,9 @@ export default function DashboardShell({
   workspaceName,
   workspaceId,
   workspaces,
+  instagramAccounts,
+  selectedInstagramAccountId,
   instagramUsername,
-  instagramAccountCount,
   defaultOpen = true,
 }: DashboardShellProps) {
   return (
@@ -41,8 +43,9 @@ export default function DashboardShell({
         />
         <SidebarInset>
           <TopBar
+            instagramAccounts={instagramAccounts}
+            selectedInstagramAccountId={selectedInstagramAccountId}
             instagramUsername={instagramUsername}
-            instagramAccountCount={instagramAccountCount}
           />
           <div className="flex flex-1 flex-col gap-4 p-4 lg:p-8 max-w-7xl mx-auto w-full">
             {children}

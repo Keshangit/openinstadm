@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/workspace-access";
 import { getLogsPage } from "@/lib/server/logs";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 
 export async function GET(request: NextRequest) {
   const workspaceId = await getCurrentWorkspaceId();
@@ -18,13 +19,17 @@ export async function GET(request: NextRequest) {
     Math.max(1, Number.parseInt(searchParams.get("limit") ?? "20", 10))
   );
   const status = searchParams.get("status");
-  const instagramAccountId = searchParams.get("instagramAccountId");
+  const requestedAccountId = searchParams.get("instagramAccountId");
+  const account = await resolveDashboardInstagramAccount(
+    workspaceId,
+    requestedAccountId
+  );
 
   const result = await getLogsPage(workspaceId, {
     page,
     limit,
     status,
-    instagramAccountId,
+    instagramAccountId: account?.id ?? requestedAccountId,
   });
 
   return NextResponse.json(

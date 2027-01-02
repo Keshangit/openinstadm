@@ -12,32 +12,33 @@ import type { InstagramAccountStat } from "@/lib/server/stats";
 export function invalidateSettingsCache(workspaceId: string): void {
   revalidateTag(`settings:${workspaceId}`, { expire: 0 });
   revalidateTag(`sidebar-accounts:${workspaceId}`, { expire: 0 });
+  revalidateTag(`sidebar-accounts-v2:${workspaceId}`, { expire: 0 });
 }
 
 /**
  * Cached account list for the sidebar shell.
  *
- * Only returns the fields the sidebar needs (username, count). Cached
+ * Only returns the fields the top bar needs (id, username). Cached
  * separately from the full settings payload so sidebar renders are cheap
  * and don't pull in workspace DM counts.
  */
-export async function getSidebarAccounts(
+export async function getSidebarAccountList(
   workspaceId: string
-): Promise<{ username: string | null; count: number }> {
+): Promise<{
+  accounts: Array<{ id: string; username: string }>;
+}> {
   "use cache";
   cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
   cacheTag(`sidebar-accounts:${workspaceId}`);
+  cacheTag(`sidebar-accounts-v2:${workspaceId}`);
 
   const accounts = await prisma.instagramAccount.findMany({
     where: { workspaceId },
     orderBy: { connectedAt: "desc" },
-    select: { username: true },
+    select: { id: true, username: true },
   });
 
-  return {
-    username: accounts[0]?.username ?? null,
-    count: accounts.length,
-  };
+  return { accounts };
 }
 
 /**

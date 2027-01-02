@@ -9,6 +9,7 @@ import {
   listScheduledPosts,
 } from "@/lib/calendar/schedule";
 import { formatIst, utcToIstParts } from "@/lib/calendar/ist";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 
 function serialize(
   post: Awaited<ReturnType<typeof listScheduledPosts>>[number]
@@ -39,7 +40,8 @@ export async function GET() {
   if (!context) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
-  const posts = await listScheduledPosts(context.workspaceId);
+  const account = await getSessionInstagramAccount(context.workspaceId);
+  const posts = await listScheduledPosts(context.workspaceId, account?.id ?? null);
   return NextResponse.json({
     success: true,
     data: posts.map(serialize),
@@ -61,9 +63,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const sessionAccount = body.instagramAccountId
+      ? null
+      : await getSessionInstagramAccount(context.workspaceId);
     const post = await createScheduledPost({
       workspaceId: context.workspaceId,
-      instagramAccountId: body.instagramAccountId,
+      instagramAccountId: body.instagramAccountId ?? sessionAccount?.id ?? null,
       mediaType: body.mediaType,
       mediaUrl: body.mediaUrl,
       hostedMediaId: body.hostedMediaId,

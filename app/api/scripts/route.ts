@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { resolveDashboardInstagramAccount } from "@/lib/instagram-accounts";
 import {
   createContentScript,
   deleteContentScript,
@@ -18,7 +18,7 @@ async function resolveAccount(instagramAccountId?: string | null) {
       ),
     };
   }
-  const account = await getWorkspaceInstagramAccount(
+  const account = await resolveDashboardInstagramAccount(
     context.workspaceId,
     instagramAccountId
   );

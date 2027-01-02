@@ -31,7 +31,7 @@ import {
   MagnifyingGlass,
   PaperPlaneTilt,
 } from "@phosphor-icons/react";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
+import { type AccountOption } from "@/components/account-select";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -57,9 +57,6 @@ import { canManageInstagramAccounts, useWorkspaceContext } from "@/lib/workspace
 // immediately on focus and the tick resumes.
 const POLL_MS = 60_000;
 const IDLE_BACKOFF_MS = 10 * 60_000;
-// The seeded account is remembered in sessionStorage so a revisit can start on
-// the right account before the account list resolves.
-const SELECTED_ACCOUNT_KEY = "inbox:selectedAccount";
 
 function formatTime(iso: string | null, nowMs: number | null): string {
   if (!iso) return "";
@@ -170,12 +167,6 @@ function ContactAvatar({
 export default function InboxPage() {
   const queryClient = useQueryClient();
   const canManageAccounts = canManageInstagramAccounts(useWorkspaceContext());
-  // Seed from the last-used account so a revisit can paint the cached
-  // conversation list immediately, before the account list even loads.
-  const [selectedAccountId, setSelectedAccountId] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return window.sessionStorage.getItem(SELECTED_ACCOUNT_KEY) ?? "";
-  });
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
@@ -234,32 +225,11 @@ export default function InboxPage() {
   const accountsQuery = useQuery({
     queryKey: queryKeys.accounts,
     queryFn: fetchAccountList,
-    staleTime: 60_000,
+    staleTime: 0,
   });
   const accounts: AccountOption[] = accountsQuery.data?.instagramAccounts ?? [];
-
-  // Resolve the default account: keep the seeded one only if it's still
-  // connected, otherwise fall back to the default so a removed account can't
-  // wedge the inbox.
-  useEffect(() => {
-    if (!accounts.length) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedAccountId((prev) => {
-      const stillValid = prev && accounts.some((a) => a.id === prev);
-      return stillValid
-        ? prev
-        : accountsQuery.data?.selectedInstagramAccountId ||
-            accounts[0]?.id ||
-            "";
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts]);
-
-  // Remember the chosen account for the next visit.
-  useEffect(() => {
-    if (typeof window === "undefined" || !selectedAccountId) return;
-    window.sessionStorage.setItem(SELECTED_ACCOUNT_KEY, selectedAccountId);
-  }, [selectedAccountId]);
+  const selectedAccountId =
+    accountsQuery.data?.selectedInstagramAccountId || accounts[0]?.id || "";
 
   // Reset the open thread when switching accounts. This is an intentional
   // synchronous reset on a dependency change, not derived render state.
@@ -481,14 +451,6 @@ export default function InboxPage() {
             Direct messages from commenters — read and reply in real time.
           </p>
         </div>
-        {accounts.length > 1 && (
-          <AccountSelect
-            accounts={accounts}
-            value={selectedAccountId}
-            onChange={setSelectedAccountId}
-            includeAll={false}
-          />
-        )}
       </div>
 
       <Card className="h-[calc(100svh-16rem)] max-h-220 min-h-120 gap-0 overflow-hidden py-0 sm:h-[calc(100dvh-13rem)]">

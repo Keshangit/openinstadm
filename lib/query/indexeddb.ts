@@ -96,3 +96,12 @@ export function createIndexedDbPersister(): Persister {
     },
   };
 }
+
+/** Drop the persisted query cache so a session account switch cannot restore the previous account. */
+export async function clearPersistedQueryCache(): Promise<void> {
+  try {
+    await removeItem();
+  } catch {
+    // best-effort
+  }
+}

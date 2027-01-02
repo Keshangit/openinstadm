@@ -9,7 +9,6 @@ import {
   PaperPlaneTilt,
   RocketLaunchIcon,
 } from "@phosphor-icons/react/dist/ssr";
-import AccountUrlFilter from "@/components/account-url-filter";
 import CountUp from "@/components/count-up";
 import StatusBadge from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -24,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { getDashboardInsights, getDashboardSummary } from "@/lib/server/stats";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
+import { getSessionInstagramAccount } from "@/lib/instagram-accounts";
 
 /**
  * Dashboard Home Page (Server Component)
@@ -41,14 +41,14 @@ import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
  * chart (recharts bundle deferred until the region streams).
  */
 
-export default async function DashboardPage(props: PageProps<"/dashboard">) {
+export default async function DashboardPage() {
   return (
     <div className="space-y-6">
       <Suspense fallback={<SummarySkeleton />}>
-        <SummaryRegion searchParams={props.searchParams} />
+        <SummaryRegion />
       </Suspense>
       <Suspense fallback={<InsightsSkeleton />}>
-        <InsightsRegion searchParams={props.searchParams} />
+        <InsightsRegion />
       </Suspense>
     </div>
   );
@@ -117,24 +117,16 @@ const DashboardChart = dynamic(() => import("@/components/dashboard-chart"), {
   ),
 });
 
-async function SummaryRegion({
-  searchParams,
-}: {
-  searchParams: PageProps<"/dashboard">["searchParams"];
-}) {
+async function SummaryRegion() {
   const context = await getCurrentWorkspaceContext();
   if (!context) redirect("/login");
 
-  const params = await searchParams;
-  const selectedAccountId =
-    typeof params.instagramAccountId === "string"
-      ? params.instagramAccountId
-      : "all";
+  const account = await getSessionInstagramAccount(context.workspaceId);
 
   const stats = await getDashboardSummary(
     context.workspaceId,
     context.userId,
-    selectedAccountId === "all" ? null : selectedAccountId,
+    account?.id ?? null,
   );
 
   // const connectedCount = stats.instagramAccounts.length;
@@ -167,12 +159,6 @@ async function SummaryRegion({
             {connectedCount === 1 ? "account" : "accounts"}
           </p> */}
         </div>
-        {stats.instagramAccounts.length > 1 && (
-          <AccountUrlFilter
-            accounts={stats.instagramAccounts}
-            value={selectedAccountId}
-          />
-        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -330,23 +316,15 @@ async function SummaryRegion({
   );
 }
 
-async function InsightsRegion({
-  searchParams,
-}: {
-  searchParams: PageProps<"/dashboard">["searchParams"];
-}) {
+async function InsightsRegion() {
   const context = await getCurrentWorkspaceContext();
   if (!context) redirect("/login");
 
-  const params = await searchParams;
-  const selectedAccountId =
-    typeof params.instagramAccountId === "string"
-      ? params.instagramAccountId
-      : "all";
+  const account = await getSessionInstagramAccount(context.workspaceId);
 
   const stats = await getDashboardInsights(
     context.workspaceId,
-    selectedAccountId === "all" ? null : selectedAccountId,
+    account?.id ?? null,
   );
 
   const maxKeyword = Math.max(...stats.topKeywords.map((k) => k.count), 0);

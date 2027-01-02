@@ -206,7 +206,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const accountsQuery = useQuery({
     queryKey: queryKeys.accounts,
     queryFn: fetchAccountList,
-    staleTime: 60_000,
+    staleTime: 0,
   });
   // Derive the list directly from the query — no parallel state to sync.
   const accounts = accountsQuery.data?.instagramAccounts ?? [];

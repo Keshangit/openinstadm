@@ -42,7 +42,7 @@ import {
   UploadSimple,
   X,
 } from "@phosphor-icons/react";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
+import { type AccountOption } from "@/components/account-select";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -62,6 +62,7 @@ import { canManageCampaigns, useWorkspaceContext } from "@/lib/workspace-context
 interface CampaignsListProps {
   campaigns: Campaign[];
   accounts: AccountOption[];
+  selectedAccountId: string;
 }
 
 type StatusFilter = "all" | "active" | "paused";
@@ -104,11 +105,11 @@ function linkDomain(url: string | null | undefined): string | null {
 export default function CampaignsList({
   campaigns,
   accounts,
+  selectedAccountId,
 }: CampaignsListProps) {
   const router = useRouter();
   const canManage = canManageCampaigns(useWorkspaceContext());
   const [checkingComments, setCheckingComments] = useState(false);
-  const [selectedAccountId, setSelectedAccountId] = useState("all");
   // Optimistic mutation state, applied as an overlay on top of server data so
   // an in-flight navigation can never revert a toggle/delete.
   const [overrides, setOverrides] = useState<Record<string, Campaign>>({});
@@ -208,11 +209,6 @@ export default function CampaignsList({
       document.body.style.overflow = prev;
     };
   }, [playingVideo, confirmDeleteId]);
-
-  function handleAccountChange(accountId: string) {
-    setSelectedAccountId(accountId);
-    setMenuOpenId(null);
-  }
 
   const toggleMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
@@ -389,13 +385,11 @@ export default function CampaignsList({
     return sorted;
   }, [automations, statusFilter, query, sortKey]);
 
-  const hasActiveFilters =
-    query.length > 0 || statusFilter !== "all" || selectedAccountId !== "all";
+  const hasActiveFilters = query.length > 0 || statusFilter !== "all";
 
   function clearFilters() {
     setSearch("");
     setStatusFilter("all");
-    setSelectedAccountId("all");
   }
 
   const activeCount = counts.active;
@@ -723,16 +717,6 @@ export default function CampaignsList({
             </div>
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              {accounts.length > 1 && (
-                <div className="[&>div]:gap-0 [&_span:first-child]:sr-only">
-                  <AccountSelect
-                    accounts={accounts}
-                    value={selectedAccountId}
-                    onChange={handleAccountChange}
-                    label="Filter by account"
-                  />
-                </div>
-              )}
               {hasActiveFilters && (
                 <button
                   type="button"
